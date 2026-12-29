@@ -23,6 +23,8 @@ public partial class App : System.Windows.Application, ITrayActions
     private PhoneFusion.Core.Security.PinVault? _vault;
     private PhoneLock? _phoneLock;
     private int _unlocking;
+    private ClickWatcher? _clicks;
+    private long _nextClickCheck;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -75,6 +77,9 @@ public partial class App : System.Windows.Application, ITrayActions
         // takes a few seconds the first time, so it waits until the app is otherwise idle and can never
         // delay opening the phone.
         _hotkey = new GlobalHotkey(GlobalHotkey.ControlAlt, System.Windows.Input.Key.P, OpenPhone);
+        // A click on the phone window while the phone is locked offers the laptop's fingerprint prompt.
+        _clicks = new ClickWatcher(() => IsOpen(_mirror) ? _mirror!.ProcessId : null,
+            () => Dispatcher.BeginInvoke(OnPhoneWindowClicked));
         if (!_hotkey.Registered) Log("Ctrl+Alt+P is taken by another program; use the tray icon.");
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {
@@ -120,6 +125,20 @@ public partial class App : System.Windows.Application, ITrayActions
         if (_vault!.Has(phone.Serial)) _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
     }
 
+    /// <summary>
+    /// A click landed in the phone window. If fingerprint unlock is set up and the phone is locked, ask
+    /// Windows Hello. Checked at most once every three seconds, so ordinary clicking costs nothing and a
+    /// cancelled prompt is not immediately shown again.
+    /// </summary>
+    private void OnPhoneWindowClicked()
+    {
+        if (_vault is null || Volatile.Read(ref _unlocking) != 0 || Environment.TickCount64 < _nextClickCheck) return;
+        var phone = _supervisor?.Devices.FirstOrDefault(d => d.State == DeviceState.Device);
+        if (phone is null || !_vault.Has(phone.Serial)) return;
+        _nextClickCheck = Environment.TickCount64 + 3000;
+        _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
+    }
+
     public void UnlockPhone()
     {
         if (ReadyPhone() is not { } phone) return;
@@ -150,7 +169,11 @@ public partial class App : System.Windows.Application, ITrayActions
             if (!unlocked) _tray?.Notify("The phone did not accept the saved PIN. Has it changed?");
         }
         catch (Exception e) { Log($"unlock failed: {e.Message}"); }
-        finally { Interlocked.Exchange(ref _unlocking, 0); }
+        finally
+        {
+            _nextClickCheck = Environment.TickCount64 + 3000; // a cancelled prompt is not re-shown by the very next click
+            Interlocked.Exchange(ref _unlocking, 0);
+        }
     }
 
     public async void SetUpFingerprintUnlock()
@@ -253,6 +276,7 @@ public partial class App : System.Windows.Application, ITrayActions
     public async void Exit()
     {
         _hotkey?.Dispose();
+        _clicks?.Dispose();
         _tray?.Dispose();
         if (_supervisor is not null) await _supervisor.DisposeAsync();
         Shutdown();

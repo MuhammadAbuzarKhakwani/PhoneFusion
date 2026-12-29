@@ -109,6 +109,26 @@ public sealed class PinVaultTests : IDisposable
 public class PhoneLockTests
 {
     [Theory]
+    // Lines as printed by the Motorola on Android 15 in each state:
+    [InlineData("  mAlternateBouncerShowing=true\n  mBouncerShowing=false", PhoneLock.PinPad.FingerprintPrompt)]
+    [InlineData("  mPrimaryBouncerIsOrWillBeShowing=true\n  mAlternateBouncerShowing=false\n  mBouncerShowing=true", PhoneLock.PinPad.Showing)]
+    [InlineData("  mAlternateBouncerShowing=false\n  mBouncerShowing=false", PhoneLock.PinPad.NotShowing)]
+    [InlineData("", PhoneLock.PinPad.Unknown)]
+    public void The_pin_pad_is_told_apart_from_the_fingerprint_prompt(string dump, PhoneLock.PinPad expected)
+    {
+        Assert.Equal(expected, PhoneLock.ReadPinPad(dump));
+    }
+
+    [Theory]
+    [InlineData("Physical size: 1220x2712", "input swipe 610 2305 610 678 250")]
+    [InlineData("Physical size: 1080x2400\nOverride size: 720x1600", "input swipe 360 1360 360 400 250")] // the override is what input uses
+    [InlineData("garbage", "input swipe 540 2040 540 600 250")]
+    public void The_swipe_is_scaled_to_the_phone_screen(string wmSize, string expected)
+    {
+        Assert.Equal(expected, PhoneLock.SwipeUpCommand(wmSize));
+    }
+
+    [Theory]
     // As printed by the Motorola on Android 15 when unlocked:
     [InlineData("    mShowingDream=false mDreamingLockscreen=false     isKeyguardShowing=false", false)]
     [InlineData("    mShowingDream=false mDreamingLockscreen=true     isKeyguardShowing=true", true)]
