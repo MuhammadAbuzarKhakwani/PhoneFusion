@@ -151,6 +151,28 @@ public class ChildProcessTests
     }
 
     [Fact]
+    public async Task A_start_condition_that_throws_is_reported_and_retried_not_silently_fatal()
+    {
+        // Found with a real phone: an exception in the start condition killed the supervising loop without a trace.
+        using var job = new JobObject();
+        var policy = new RestartPolicy { InitialDelay = TimeSpan.FromMilliseconds(20) };
+        var attempts = 0;
+        var lines = new List<string>();
+        var started = new TaskCompletionSource();
+        await using var supervised = new SupervisedProcess("gated", () => Sleeper, job, policy: policy)
+        {
+            ReadyGate = _ => ++attempts < 3 ? throw new InvalidOperationException("not yet") : Task.CompletedTask,
+        };
+        supervised.OutputLine += (_, line) => { lock (lines) lines.Add(line); };
+        supervised.Started += (_, _) => started.TrySetResult();
+        supervised.Start();
+
+        Assert.Same(started.Task, await Task.WhenAny(started.Task, Task.Delay(5000)));
+        Assert.Equal(3, attempts);
+        lock (lines) Assert.Equal(2, lines.Count(l => l.Contains("start condition failed: not yet")));
+    }
+
+    [Fact]
     public async Task A_clean_exit_is_not_restarted_when_only_failures_are()
     {
         using var job = new JobObject();
@@ -200,6 +222,44 @@ public class EngineTests
         Assert.Contains("--start-app=org.example.chat", args);
         Assert.Contains("--no-audio", args);
         Assert.Contains("--keyboard=uhid", args);
+    }
+
+    [Fact]
+    public void Sound_can_stay_on_the_phone_go_to_the_laptop_or_both()
+    {
+        var basis = new EngineOptions { Serial = "ABC" };
+        var laptop = AudioRoute.Laptop.Apply(basis).ToArguments();
+        var phone = AudioRoute.Phone.Apply(basis).ToArguments();
+        var both = AudioRoute.Both.Apply(basis).ToArguments();
+
+        Assert.DoesNotContain(laptop, a => a.Contains("audio"));
+        Assert.Contains("--no-audio", phone);
+        Assert.Contains("--audio-dup", both);
+        Assert.Contains("--audio-source=playback", both);
+        Assert.DoesNotContain("--no-audio", both);
+    }
+
+    [Fact]
+    public void A_camera_window_shows_the_camera_and_leaves_the_phone_alone()
+    {
+        var args = new EngineOptions { Serial = "ABC", CameraFacing = "front", MaxSize = 1920 }.ToArguments();
+        Assert.Contains("--video-source=camera", args);
+        Assert.Contains("--camera-facing=front", args);
+        Assert.Contains("--max-size=1920", args);
+        Assert.DoesNotContain(args, a => a.StartsWith("--turn-screen-off") || a.StartsWith("--keyboard") || a.StartsWith("--stay-awake"));
+    }
+
+    [Fact]
+    public void A_quality_preset_sets_size_frame_rate_and_bit_rate()
+    {
+        var saver = QualityPreset.BatterySaver.Apply(new EngineOptions { Serial = "ABC" }).ToArguments();
+        Assert.Contains("--max-size=1024", saver);
+        Assert.Contains("--max-fps=30", saver);
+        Assert.Contains("--video-bit-rate=2M", saver);
+
+        var game = QualityPreset.Game.Apply(new EngineOptions { Serial = "ABC" }).ToArguments();
+        Assert.DoesNotContain(game, a => a.StartsWith("--max-size") || a.StartsWith("--max-fps"));
+        Assert.Same(QualityPreset.Balanced, QualityPreset.ByName("no such preset"));
     }
 
     [Fact]

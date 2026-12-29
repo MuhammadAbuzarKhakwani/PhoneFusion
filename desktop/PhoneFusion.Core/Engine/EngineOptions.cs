@@ -16,9 +16,17 @@ public sealed record EngineOptions
     /// <summary>Virtual display size such as "1080x1920"; null lets the engine copy the phone's.</summary>
     public string? VirtualDisplaySize { get; init; }
 
+    /// <summary>
+    /// "front" or "back": show the phone's camera instead of its screen (Android 12+). A camera window
+    /// has no input control and does not touch the phone's screen or audio.
+    /// </summary>
+    public string? CameraFacing { get; init; }
+
     public bool Video { get; init; } = true;
     /// <summary>Only one engine process per phone may own audio, or it plays twice.</summary>
     public bool Audio { get; init; } = true;
+    /// <summary>Keep the sound playing on the phone as well as on the laptop (Android 13+).</summary>
+    public bool AudioAlsoOnPhone { get; init; }
     public bool Window { get; init; } = true;
     public bool Borderless { get; init; }
     public bool TurnPhoneScreenOff { get; init; } = true;
@@ -38,7 +46,24 @@ public sealed record EngineOptions
     {
         var a = new List<string> { $"--serial={Serial}", $"--window-title={WindowTitle}" };
 
+        if (CameraFacing is not null)
+        {
+            a.Add("--video-source=camera");
+            a.Add($"--camera-facing={CameraFacing}");
+            a.Add("--no-audio");
+            if (MaxFps is { } cameraFps) a.Add($"--camera-fps={cameraFps}");
+            if (MaxSize is { } cameraSize) a.Add($"--max-size={cameraSize}");
+            if (PrintFps) a.Add("--print-fps");
+            return a;
+        }
+
         if (!Video) a.Add("--no-video");
+        if (Audio && AudioAlsoOnPhone)
+        {
+            // Duplication needs the playback capture source; the default source takes the sound away from the phone.
+            a.Add("--audio-source=playback");
+            a.Add("--audio-dup");
+        }
         if (!Audio) a.Add("--no-audio");
         if (!Window) a.Add("--no-window");
 

@@ -90,6 +90,13 @@ public sealed class SupervisedProcess : IAsyncDisposable
             {
                 try { await gate(token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
+                catch (Exception e)
+                {
+                    // A failing gate must be visible and retried, never a silently dead supervisor loop.
+                    OutputLine?.Invoke(this, $"[supervisor] start condition failed: {e.Message}");
+                    if (!await BackoffAsync(TimeSpan.Zero, token).ConfigureAwait(false)) return;
+                    continue;
+                }
             }
             ChildProcess child;
             try

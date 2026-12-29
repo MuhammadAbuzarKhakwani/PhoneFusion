@@ -82,7 +82,12 @@ public sealed class ChildProcess : IDisposable
 
         var startup = new Win32.STARTUPINFOEX();
         startup.StartupInfo.cb = Marshal.SizeOf<Win32.STARTUPINFOEX>();
-        startup.StartupInfo.dwFlags = Win32.STARTF_USESTDHANDLES;
+        // The child gets a console of its own that is never shown, rather than no console at all.
+        // The engine runs several short ADB commands while starting; a console program started by a
+        // parent without a console makes Windows create a fresh console host for each one, which was
+        // measured to add about two seconds to every engine start. With a hidden console they inherit it.
+        startup.StartupInfo.dwFlags = Win32.STARTF_USESTDHANDLES | Win32.STARTF_USESHOWWINDOW;
+        startup.StartupInfo.wShowWindow = Win32.SW_HIDE;
         startup.StartupInfo.hStdInput = nul.DangerousGetHandle();
         startup.StartupInfo.hStdOutput = write.DangerousGetHandle();
         startup.StartupInfo.hStdError = write.DangerousGetHandle();
@@ -110,7 +115,7 @@ public sealed class ChildProcess : IDisposable
                 throw new Win32Exception();
 
             var commandLine = new StringBuilder(BuildCommandLine(spec.Executable, spec.Arguments));
-            var flags = Win32.CREATE_SUSPENDED | Win32.CREATE_NO_WINDOW | Win32.CREATE_UNICODE_ENVIRONMENT
+            var flags = Win32.CREATE_SUSPENDED | Win32.CREATE_NEW_CONSOLE | Win32.CREATE_UNICODE_ENVIRONMENT
                         | Win32.EXTENDED_STARTUPINFO_PRESENT;
             if (!Win32.CreateProcess(spec.Executable, commandLine, IntPtr.Zero, IntPtr.Zero, true, flags,
                     environment, spec.WorkingDirectory, ref startup, out info))

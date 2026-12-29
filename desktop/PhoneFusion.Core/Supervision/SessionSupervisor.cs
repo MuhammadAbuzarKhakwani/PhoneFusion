@@ -55,7 +55,7 @@ public sealed class SessionSupervisor : IAsyncDisposable
     /// </summary>
     public SupervisedProcess OpenWindow(EngineOptions options)
     {
-        var name = options.AppPackage ?? "mirror";
+        var name = options.CameraFacing is not null ? "camera" : options.AppPackage ?? "mirror";
         var engine = new SupervisedProcess(name,
             () => new ProcessSpec(_paths.Client, options.ToArguments())
             {
@@ -80,10 +80,41 @@ public sealed class SessionSupervisor : IAsyncDisposable
         return engine;
     }
 
+    /// <summary>Closes one window on purpose (for example to reopen it with different settings).</summary>
+    public async Task CloseWindowAsync(SupervisedProcess engine)
+    {
+        lock (_gate) _engines.Remove(engine);
+        await engine.DisposeAsync().ConfigureAwait(false);
+        Log?.Invoke(engine.Name, "[supervisor] closed");
+    }
+
+    private readonly SemaphoreSlim _startTurn = new(1, 1);
+    private long? _lastEngineStart;
+
+    /// <summary>Minimum time between two engine starts. See <see cref="WaitForDeviceAsync"/>.</summary>
+    public static readonly TimeSpan EngineStartSpacing = TimeSpan.FromMilliseconds(1200);
+
+    // Runs before every engine start. Two things must hold:
+    //   1. the phone is connected and authorised;
+    //   2. no other engine process was started in the last 1.2 seconds. Found on a real phone: two
+    //      engines started in the same instant choose the same session identifier, connect to each
+    //      other's server and both fail. Taking turns removes the race.
     private async Task WaitForDeviceAsync(string serial, CancellationToken token)
     {
         while (!Devices.Any(d => d.Serial == serial && d.State == DeviceState.Device))
             await Task.Delay(250, token).ConfigureAwait(false);
+
+        await _startTurn.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (_lastEngineStart is { } last)
+            {
+                var wait = EngineStartSpacing - TimeSpan.FromMilliseconds(Environment.TickCount64 - last);
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, token).ConfigureAwait(false);
+            }
+            _lastEngineStart = Environment.TickCount64;
+        }
+        finally { _startTurn.Release(); }
     }
 
     private async Task DeviceLoop()

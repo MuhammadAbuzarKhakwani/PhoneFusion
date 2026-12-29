@@ -1,4 +1,6 @@
-﻿using System.Windows;
+﻿using System.Diagnostics;
+using System.Windows;
+using System.Windows.Threading;
 using PhoneFusion.Core.Engine;
 using PhoneFusion.Core.Supervision;
 
@@ -8,7 +10,7 @@ namespace PhoneFusion.App;
 /// The tray host. PhoneFusion has no main window: it lives in the notification area, owns the
 /// supervisor, and opens phone windows on the hotkey (Ctrl+Alt+P) or from the tray menu.
 /// </summary>
-public partial class App : System.Windows.Application
+public partial class App : System.Windows.Application, ITrayActions
 {
     private Mutex? _singleInstance;
     private SessionSupervisor? _supervisor;
@@ -16,6 +18,8 @@ public partial class App : System.Windows.Application
     private GlobalHotkey? _hotkey;
     private MainWindow? _status;
     private LogFile? _log;
+    private Settings _settings = new();
+    private SupervisedProcess? _mirror, _camera;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -24,6 +28,7 @@ public partial class App : System.Windows.Application
         _singleInstance = new Mutex(true, "PhoneFusion.TrayHost", out var first);
         if (!first) { Shutdown(); return; }
 
+        _settings = Settings.Load();
         _status = new MainWindow();
         _status.OpenPhoneRequested += OpenPhone;
         _log = new LogFile();
@@ -40,50 +45,124 @@ public partial class App : System.Windows.Application
             _supervisor = new SessionSupervisor(paths);
             _supervisor.Log += (source, line) => { _status.AddLog(source, line); _log.Write(source, line); };
             _supervisor.DevicesChanged += devices => _status.SetDeviceStatus(Describe(devices));
-            if (e.Args.Contains("--open"))
+            // "--open" and "--camera=back|front" act as soon as a phone is ready: used by shortcuts and
+            // by automated checks.
+            var camera = e.Args.FirstOrDefault(a => a.StartsWith("--camera="))?["--camera=".Length..];
+            if (e.Args.Contains("--open") || camera is not null)
             {
-                // Open the phone as soon as one is ready: used by shortcuts and by automated checks.
-                var opened = 0;
+                var done = 0;
                 _supervisor.DevicesChanged += devices =>
                 {
-                    if (devices.Any(d => d.State == DeviceState.Device) && Interlocked.Exchange(ref opened, 1) == 0)
+                    if (!devices.Any(d => d.State == DeviceState.Device) || Interlocked.Exchange(ref done, 1) != 0) return;
+                    Dispatcher.BeginInvoke(() =>
                     {
-                        _log.Write("app", "phone ready: queueing open");
-                        Dispatcher.BeginInvoke(OpenPhone);
-                    }
+                        if (e.Args.Contains("--open")) OpenPhone();
+                        if (camera is "back" or "front") OpenPhoneCamera(camera);
+                    });
                 };
             }
             _supervisor.Start();
         }
 
-        _log.Write("app", "creating tray icon");
-        _tray = new TrayIcon(OpenPhone, ShowStatus, ExitApp, line => _log.Write("app", line));
-        _log.Write("app", "registering hotkey");
+        // The hotkey is cheap and registered at once. Building the tray menu loads Windows Forms, which
+        // takes a few seconds the first time, so it waits until the app is otherwise idle and can never
+        // delay opening the phone.
         _hotkey = new GlobalHotkey(GlobalHotkey.ControlAlt, System.Windows.Input.Key.P, OpenPhone);
-        _log.Write("app", $"startup complete (hotkey registered: {_hotkey.Registered})");
-        if (!_hotkey.Registered) _status.AddLog("supervisor", "Ctrl+Alt+P is taken by another program; use the tray icon.");
+        if (!_hotkey.Registered) Log("Ctrl+Alt+P is taken by another program; use the tray icon.");
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            _tray = new TrayIcon(this, _settings);
+            Log("tray icon ready");
+        });
 
         if (!e.Args.Contains("--background")) ShowStatus();
     }
 
-    private void OpenPhone()
+    private void Log(string line)
     {
-        _log?.Write("app", "open phone requested");
-        if (_supervisor is null) { ShowStatus(); return; }
+        _status?.AddLog("app", line);
+        _log?.Write("app", line);
+    }
 
+    private AdbDevice? ReadyPhone()
+    {
+        if (_supervisor is null) { ShowStatus(); return null; }
         var devices = _supervisor.Devices;
         var ready = devices.FirstOrDefault(d => d.State == DeviceState.Device);
-        if (ready is null)
-        {
-            _tray?.Notify(devices.Any(d => d.State == DeviceState.Unauthorized)
-                ? "Tap Allow on the phone's USB debugging prompt."
-                : "No phone found. Plug it in with USB debugging switched on.");
-            ShowStatus();
-            return;
-        }
-        if (_supervisor.Engines.Count > 0) return; // one window in this milestone
+        if (ready is not null) return ready;
 
-        _supervisor.OpenWindow(new EngineOptions { Serial = ready.Serial });
+        _tray?.Notify(devices.Any(d => d.State == DeviceState.Unauthorized)
+            ? "Tap Allow on the phone's USB debugging prompt."
+            : "No phone found. Plug it in with USB debugging switched on.");
+        ShowStatus();
+        return null;
+    }
+
+    private static bool IsOpen(SupervisedProcess? engine) =>
+        engine is not null && engine.State is not (SupervisedState.Stopped or SupervisedState.CrashLoop);
+
+    public void OpenPhone()
+    {
+        if (IsOpen(_mirror) || ReadyPhone() is not { } phone) return;
+        var options = new EngineOptions { Serial = phone.Serial };
+        options = QualityPreset.ByName(_settings.Quality).Apply(options);
+        options = _settings.Sound.Apply(options);
+        Log($"opening phone: quality {_settings.Quality}, sound on {_settings.Sound}");
+        _mirror = _supervisor!.OpenWindow(options);
+    }
+
+    public void OpenPhoneCamera(string facing)
+    {
+        if (ReadyPhone() is not { } phone) return;
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            if (IsOpen(_camera)) await _supervisor!.CloseWindowAsync(_camera!); // switching front and back
+            Log($"opening phone camera ({facing})");
+            _camera = _supervisor!.OpenWindow(new EngineOptions
+            {
+                Serial = phone.Serial, CameraFacing = facing, WindowTitle = $"PhoneFusion camera ({facing})", MaxSize = 1920,
+            });
+        });
+    }
+
+    public void OpenLaptopCamera()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("microsoft.windows.camera:") { UseShellExecute = true });
+            Log("opened the laptop's camera app");
+        }
+        catch (Exception e)
+        {
+            Log($"could not open the laptop camera: {e.Message}");
+            _tray?.Notify("The Windows Camera app could not be opened.");
+        }
+    }
+
+    public void SetSound(AudioRoute route)
+    {
+        _settings.Sound = route;
+        ApplySettings();
+    }
+
+    public void SetQuality(QualityPreset preset)
+    {
+        _settings.Quality = preset.Name;
+        ApplySettings();
+    }
+
+    /// <summary>Saves the choice and, if the phone window is open, reopens it with the new settings.</summary>
+    private void ApplySettings()
+    {
+        _settings.Save();
+        _tray?.ShowChoices(_settings);
+        if (!IsOpen(_mirror)) return;
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            await _supervisor!.CloseWindowAsync(_mirror!);
+            _mirror = null;
+            OpenPhone();
+        });
     }
 
     private static string Describe(IReadOnlyList<AdbDevice> devices)
@@ -100,7 +179,7 @@ public partial class App : System.Windows.Application
         };
     }
 
-    private void ShowStatus()
+    public void ShowStatus()
     {
         if (_status is null) return;
         _status.Show();
@@ -108,7 +187,7 @@ public partial class App : System.Windows.Application
         _status.Activate();
     }
 
-    private async void ExitApp()
+    public async void Exit()
     {
         _hotkey?.Dispose();
         _tray?.Dispose();
