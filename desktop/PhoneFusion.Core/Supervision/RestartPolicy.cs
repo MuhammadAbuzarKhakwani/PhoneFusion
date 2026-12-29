@@ -16,28 +16,28 @@ public sealed class RestartPolicy
     public TimeSpan StableAfter { get; init; } = TimeSpan.FromSeconds(30);
 
     private readonly Queue<DateTimeOffset> _failures = new();
-    private TimeSpan _nextDelay;
-
-    public RestartPolicy() => _nextDelay = InitialDelay;
+    // Null until first use: the properties above are set by an object initializer, which runs after
+    // the constructor, so the starting delay must not be captured at construction time.
+    private TimeSpan? _next;
 
     /// <summary>Returns the delay before the next start, or null when the child is in a crash loop.</summary>
     public TimeSpan? OnExit(DateTimeOffset now, TimeSpan ranFor)
     {
+        var _nextDelay = _next ?? InitialDelay;
         if (ranFor >= StableAfter) _nextDelay = InitialDelay;
 
         _failures.Enqueue(now);
         while (_failures.Count > 0 && now - _failures.Peek() > Window) _failures.Dequeue();
         if (_failures.Count > MaxFailures) return null;
 
-        var delay = _nextDelay;
         var doubled = TimeSpan.FromTicks(_nextDelay.Ticks * 2);
-        _nextDelay = doubled < MaxDelay ? doubled : MaxDelay;
-        return delay;
+        _next = doubled < MaxDelay ? doubled : MaxDelay;
+        return _nextDelay;
     }
 
     public void Reset()
     {
         _failures.Clear();
-        _nextDelay = InitialDelay;
+        _next = null;
     }
 }

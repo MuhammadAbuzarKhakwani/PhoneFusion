@@ -54,9 +54,10 @@ public sealed class ChildProcess : IDisposable
         _exit = Task.Run(async () =>
         {
             var code = await exitCode.ConfigureAwait(false);
-            // Normally the pipe ends with the process. If a descendant still holds it open, do not let
-            // that delay the exit report: two seconds is enough to drain what the process itself wrote.
-            await Task.WhenAny(_pump, Task.Delay(2000)).ConfigureAwait(false);
+            // Normally the pipe ends with the process and this returns at once. If a descendant still holds
+            // the pipe open (the engine's own ADB helpers do), do not let that delay the exit report:
+            // what the process itself wrote is already in the pipe and drains in milliseconds.
+            await Task.WhenAny(_pump, Task.Delay(250)).ConfigureAwait(false);
             return unchecked((int)code);
         });
     }

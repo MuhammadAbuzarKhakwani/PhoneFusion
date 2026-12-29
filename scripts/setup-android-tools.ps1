@@ -40,7 +40,8 @@ if (-not (Test-Path (Join-Path $jdk 'bin\java.exe'))) {
 }
 $env:JAVA_HOME = $jdk
 $env:Path = "$jdk\bin;$env:Path"
-Write-Host "JDK: $(& "$jdk\bin\java.exe" -version 2>&1 | Select-Object -First 1)"
+# java prints its version on standard error; going through cmd keeps Windows PowerShell 5.1 from treating that as a failure.
+Write-Host "JDK: $(cmd /c "`"$jdk\bin\java.exe`" -version 2>&1" | Select-Object -First 1)"
 
 # --- Android command-line tools ---
 $sdkmanager = Join-Path $sdk 'cmdline-tools\latest\bin\sdkmanager.bat'

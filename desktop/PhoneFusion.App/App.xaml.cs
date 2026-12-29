@@ -15,6 +15,7 @@ public partial class App : System.Windows.Application
     private TrayIcon? _tray;
     private GlobalHotkey? _hotkey;
     private MainWindow? _status;
+    private LogFile? _log;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -25,6 +26,8 @@ public partial class App : System.Windows.Application
 
         _status = new MainWindow();
         _status.OpenPhoneRequested += OpenPhone;
+        _log = new LogFile();
+        _status.AddLog("supervisor", $"log file: {_log.Path}");
 
         var paths = EnginePaths.Find(AppContext.BaseDirectory);
         if (paths is null)
@@ -35,13 +38,29 @@ public partial class App : System.Windows.Application
         else
         {
             _supervisor = new SessionSupervisor(paths);
-            _supervisor.Log += (source, line) => _status.AddLog(source, line);
+            _supervisor.Log += (source, line) => { _status.AddLog(source, line); _log.Write(source, line); };
             _supervisor.DevicesChanged += devices => _status.SetDeviceStatus(Describe(devices));
+            if (e.Args.Contains("--open"))
+            {
+                // Open the phone as soon as one is ready: used by shortcuts and by automated checks.
+                var opened = 0;
+                _supervisor.DevicesChanged += devices =>
+                {
+                    if (devices.Any(d => d.State == DeviceState.Device) && Interlocked.Exchange(ref opened, 1) == 0)
+                    {
+                        _log.Write("app", "phone ready: queueing open");
+                        Dispatcher.BeginInvoke(OpenPhone);
+                    }
+                };
+            }
             _supervisor.Start();
         }
 
-        _tray = new TrayIcon(OpenPhone, ShowStatus, ExitApp);
+        _log.Write("app", "creating tray icon");
+        _tray = new TrayIcon(OpenPhone, ShowStatus, ExitApp, line => _log.Write("app", line));
+        _log.Write("app", "registering hotkey");
         _hotkey = new GlobalHotkey(GlobalHotkey.ControlAlt, System.Windows.Input.Key.P, OpenPhone);
+        _log.Write("app", $"startup complete (hotkey registered: {_hotkey.Registered})");
         if (!_hotkey.Registered) _status.AddLog("supervisor", "Ctrl+Alt+P is taken by another program; use the tray icon.");
 
         if (!e.Args.Contains("--background")) ShowStatus();
@@ -49,6 +68,7 @@ public partial class App : System.Windows.Application
 
     private void OpenPhone()
     {
+        _log?.Write("app", "open phone requested");
         if (_supervisor is null) { ShowStatus(); return; }
 
         var devices = _supervisor.Devices;

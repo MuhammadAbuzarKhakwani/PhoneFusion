@@ -19,6 +19,15 @@ public class RestartPolicyTests
     }
 
     [Fact]
+    public void A_custom_initial_delay_is_honoured()
+    {
+        // Found with a real phone: the delay was captured before the initializer had set it.
+        var policy = new RestartPolicy { InitialDelay = TimeSpan.FromMilliseconds(250), MaxFailures = 100 };
+        Assert.Equal(TimeSpan.FromMilliseconds(250), policy.OnExit(T0, TimeSpan.FromSeconds(1)));
+        Assert.Equal(TimeSpan.FromMilliseconds(500), policy.OnExit(T0.AddSeconds(1), TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
     public void More_failures_than_allowed_inside_the_window_is_a_crash_loop()
     {
         var policy = new RestartPolicy();
@@ -85,10 +94,16 @@ public class ChildProcessTests
         var job = new JobObject();
         // cmd starts ping as a grandchild; both must die with the job.
         using var child = ChildProcess.Start(new ProcessSpec(Cmd, ["/c", Ping, "-n", "60", "127.0.0.1"]), job);
-        await Task.Delay(500);
-        var grandchildren = Process.GetProcessesByName("ping")
-            .Where(p => { try { return p.StartTime > DateTime.Now.AddSeconds(-5); } catch { return false; } })
-            .Select(p => p.Id).ToArray();
+        // Wait for cmd to start its child; on a busy machine that can take well over half a second.
+        var started = DateTime.Now.AddSeconds(-2);
+        int[] grandchildren = [];
+        for (var i = 0; i < 100 && grandchildren.Length == 0; i++)
+        {
+            await Task.Delay(100);
+            grandchildren = Process.GetProcessesByName("ping")
+                .Where(p => { try { return p.StartTime > started; } catch { return false; } })
+                .Select(p => p.Id).ToArray();
+        }
         Assert.NotEmpty(grandchildren);
 
         job.Dispose();

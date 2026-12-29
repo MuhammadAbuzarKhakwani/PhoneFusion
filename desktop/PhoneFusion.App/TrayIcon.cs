@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -8,21 +9,25 @@ public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(Action openPhone, Action showStatus, Action exit)
+    public TrayIcon(Action openPhone, Action showStatus, Action exit, Action<string>? trace = null)
     {
+        var watch = Stopwatch.StartNew();
+        void Step(string what) { trace?.Invoke($"tray: {what} at {watch.ElapsedMilliseconds} ms"); }
+
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open phone\tCtrl+Alt+P", null, (_, _) => openPhone());
         menu.Items.Add("Status and log", null, (_, _) => showStatus());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit PhoneFusion", null, (_, _) => exit());
+        Step("menu built");
 
-        _icon = new NotifyIcon
-        {
-            Icon = SystemIcons.Application,
-            Text = "PhoneFusion",
-            ContextMenuStrip = menu,
-            Visible = true,
-        };
+        var image = SystemIcons.Application;
+        Step("icon loaded");
+
+        _icon = new NotifyIcon { Icon = image, Text = "PhoneFusion", ContextMenuStrip = menu };
+        Step("notify icon created");
+        _icon.Visible = true;
+        Step("shown");
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) openPhone(); };
     }
 

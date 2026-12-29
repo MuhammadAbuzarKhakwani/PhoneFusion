@@ -62,7 +62,9 @@ public sealed class SessionSupervisor : IAsyncDisposable
                 Environment = Adb.Environment,
                 WorkingDirectory = _paths.Directory,
             },
-            _job, ExitHandling.RestartOnFailure)
+            // A window the user is looking at should come back fast: first retry after a quarter second,
+            // still doubling and still giving up on a crash loop.
+            _job, ExitHandling.RestartOnFailure, new RestartPolicy { InitialDelay = TimeSpan.FromMilliseconds(250) })
         {
             ReadyGate = token => WaitForDeviceAsync(options.Serial, token),
         };
