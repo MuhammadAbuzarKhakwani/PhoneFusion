@@ -1,0 +1,3 @@
+strategy,chunks,allocated_bytes,gen0_collections,gen2_collections,gc_pause_ms,seconds
+per_chunk,4000,4194842624,1324,1324,3891.109,4.0182
+pool,4000,384464,0,0,0,0.0032

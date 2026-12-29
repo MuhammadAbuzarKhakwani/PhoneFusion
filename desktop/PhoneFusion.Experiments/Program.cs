@@ -14,7 +14,132 @@ switch (args.FirstOrDefault())
     case "e10": RunE10(); break;
     case "race": RunRace(); break;
     case "e5-loopback": await RunE5LoopbackAsync(args.Skip(1).Select(int.Parse).FirstOrDefault(1024)); break;
-    default: Console.WriteLine("usage: e10 | race | e5-loopback [megabytes]"); break;
+    case "e11": RunE11(); break;
+    case "deadlock": RunDeadlock(); break;
+    default: Console.WriteLine("usage: e10 | e11 | race | deadlock | e5-loopback [megabytes]"); break;
+}
+
+// E11, part 1: replay access traces through the cache under each replacement policy at several sizes.
+// E11, part 2: the fixed buffer pool against allocating a new buffer for every chunk.
+// The traces here are SYNTHETIC models of three usage patterns. Real traces are recorded from the
+// phone drive with AccessTrace once that exists, and replayed through this same code.
+static void RunE11()
+{
+    var dir = OutputDirectory("e11");
+    var traces = new (string Name, string What, PhoneFusion.Transfer.Memory.BlockKey[] Trace)[]
+    {
+        ("gallery", "browsing thumbnails: a few popular, many rare", SyntheticTraces.Gallery(seed: 1)),
+        ("video", "playing one large file start to finish, twice", SyntheticTraces.Video()),
+        ("mixed", "browsing interrupted by sequential scans of cold files", SyntheticTraces.Mixed(seed: 1)),
+    };
+    int[] sizes = [32, 64, 128, 256, 512];
+
+    using (var csv = new StreamWriter(Path.Combine(dir, "hit_ratio.csv")))
+    {
+        csv.WriteLine("trace,policy,cache_blocks,hits,misses,hit_ratio");
+        foreach (var (name, what, trace) in traces)
+        {
+            Console.WriteLine($"{name}: {what} ({trace.Length} accesses, {trace.Distinct().Count()} distinct blocks)");
+            Console.WriteLine($"  {"policy",-10}" + string.Concat(sizes.Select(s => $"{s,8}")));
+            Func<PhoneFusion.Transfer.Memory.IReplacementPolicy?>[] policies =
+            [
+                () => new PhoneFusion.Transfer.Memory.FifoPolicy(), () => new PhoneFusion.Transfer.Memory.LruPolicy(),
+                () => new PhoneFusion.Transfer.Memory.ClockPolicy(), () => null,
+            ];
+            foreach (var make in policies)
+            {
+                var row = "";
+                var label = "";
+                foreach (var size in sizes)
+                {
+                    var policy = make();
+                    var run = policy is null
+                        ? PhoneFusion.Transfer.Memory.CacheSimulator.RunOptimal(trace, size)
+                        : PhoneFusion.Transfer.Memory.CacheSimulator.Run(trace, policy, size);
+                    label = run.Policy;
+                    row += $"{run.HitRatio,8:P1}";
+                    csv.WriteLine($"{name},{run.Policy},{size},{run.Hits},{run.Misses},{run.HitRatio:0.####}");
+                }
+                Console.WriteLine($"  {label,-10}{row}");
+            }
+            Console.WriteLine();
+        }
+    }
+
+    // Part 2. Same work both ways: take a 1 MiB buffer, touch it, give it back, 4000 times.
+    const int chunks = 4000, size1 = 1024 * 1024;
+    (long Allocated, int Gen0, int Gen2, double PauseMs, double Seconds) Measure(Action body)
+    {
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        var allocated = GC.GetTotalAllocatedBytes(true);
+        int g0 = GC.CollectionCount(0), g2 = GC.CollectionCount(2);
+        var pause = GC.GetTotalPauseDuration();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        body();
+        return (GC.GetTotalAllocatedBytes(true) - allocated, GC.CollectionCount(0) - g0, GC.CollectionCount(2) - g2,
+            (GC.GetTotalPauseDuration() - pause).TotalMilliseconds, watch.Elapsed.TotalSeconds);
+    }
+    var perChunk = Measure(() =>
+    {
+        for (var i = 0; i < chunks; i++) { var buffer = new byte[size1]; buffer[i % size1] = 1; }
+    });
+    var pool = new PhoneFusion.Transfer.Memory.BufferPool(8, size1);
+    var pooled = Measure(() =>
+    {
+        for (var i = 0; i < chunks; i++) { using var buffer = pool.Rent(); buffer.Array[i % size1] = 1; }
+    });
+    Console.WriteLine($"buffers for {chunks} chunks of 1 MiB");
+    Console.WriteLine($"  {"strategy",-22}{"allocated MB",14}{"gen0 GCs",10}{"gen2 GCs",10}{"GC pause ms",13}{"seconds",9}");
+    Console.WriteLine($"  {"new buffer per chunk",-22}{perChunk.Allocated / 1e6,14:0.0}{perChunk.Gen0,10}{perChunk.Gen2,10}{perChunk.PauseMs,13:0.0}{perChunk.Seconds,9:0.000}");
+    Console.WriteLine($"  {"fixed pool of 8",-22}{pooled.Allocated / 1e6,14:0.0}{pooled.Gen0,10}{pooled.Gen2,10}{pooled.PauseMs,13:0.0}{pooled.Seconds,9:0.000}");
+    File.WriteAllLines(Path.Combine(dir, "buffers.csv"),
+    [
+        "strategy,chunks,allocated_bytes,gen0_collections,gen2_collections,gc_pause_ms,seconds",
+        $"per_chunk,{chunks},{perChunk.Allocated},{perChunk.Gen0},{perChunk.Gen2},{perChunk.PauseMs:0.###},{perChunk.Seconds:0.####}",
+        $"pool,{chunks},{pooled.Allocated},{pooled.Gen0},{pooled.Gen2},{pooled.PauseMs:0.###},{pooled.Seconds:0.####}",
+    ]);
+    Console.WriteLine($"\nCSV written to {dir}");
+}
+
+// Two threads take two locks in opposite orders. First with lock ordering off, so the deadlock really
+// forms and the wait-for-graph detector has to break it; then with ordering on, where the second
+// thread is refused before any deadlock can form.
+static void RunDeadlock()
+{
+    void Attempt(bool enforceOrder)
+    {
+        var manager = new LockManager { EnforceOrder = enforceOrder };
+        var a = manager.Create("device registry", 10);
+        var b = manager.Create("transfer table", 20);
+        var ready = new Barrier(2);
+        manager.DeadlockDetected += cycle => Console.WriteLine("  DETECTED  wait-for cycle: " + string.Join(" -> ", cycle));
+
+        Thread Run(string name, RankedLock first, RankedLock second) => new(() =>
+        {
+            try
+            {
+                using (first.Acquire())
+                {
+                    Console.WriteLine($"  {name} holds '{first.Name}', wants '{second.Name}'");
+                    ready.SignalAndWait(2000);
+                    using (second.Acquire()) Console.WriteLine($"  {name} got both locks and finished");
+                }
+            }
+            catch (DeadlockException) { Console.WriteLine($"  {name} chosen as victim: releases its lock and backs off"); }
+            catch (LockOrderException e) { Console.WriteLine($"  {name} REFUSED  {e.Message}"); }
+        }) { Name = name };
+
+        var t1 = Run("T1", a, b);
+        var t2 = Run("T2", b, a);
+        t1.Start(); t2.Start();
+        var ended = t1.Join(5000) & t2.Join(5000);
+        Console.WriteLine(ended ? "  both threads ended\n" : "  THREADS HUNG\n");
+    }
+
+    Console.WriteLine("lock ordering OFF (detection only)");
+    Attempt(enforceOrder: false);
+    Console.WriteLine("lock ordering ON (prevention)");
+    Attempt(enforceOrder: true);
 }
 
 // Sends one large file through the real file channel over loopback TCP with 1, 2, 4 and 8 connections
