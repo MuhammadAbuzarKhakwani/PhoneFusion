@@ -34,6 +34,22 @@ One section per phone. Results are what was observed on that phone with the buil
 | S13: two engine processes at once | Pass | Mirror plus one app window, second started without audio; both kept running for the 14 s observed. The 30-minute run is still to do |
 | App start to first frame | 6.7 s on an idle machine | About 2.9 s of that is loading the tray menu; engine start to first frame is about 3 s (target for hotkey-to-window is 2 s) |
 
+### Observed later on 29 December 2026, commit `e578a2d`
+
+| Check | Result | Detail |
+|---|---|---|
+| Open phone to first frame | About 1.2 s on an idle machine | Was about 3 s before children were given a hidden console |
+| Recovery after an engine kill | 1.5 to 2.3 s over three kills | Was 4.5 s |
+| Auto-reconnect after the cable is re-plugged | Pass | Window reopened with no action in the app |
+| Phone front camera in a laptop window | Pass | 1920x1440 at 30 fps; picture checked by capturing the window |
+| Phone back camera in a laptop window | Pass | 30 fps; black while the phone lay on its back, confirmed working by the user once turned over |
+| Sound through the laptop | Pass, reported by the user | Not measured by instrument: nothing was playing during the automated check |
+| Sound on the phone only | Pass | No audio session is opened on the laptop |
+| Mouse drag and control | Pass, reported by the user | |
+| Two engines started in the same instant | Fail, then fixed | Connections crossed and both exited once; starts are now spaced 1.2 s apart |
+| Phone lost after six forced app restarts in three minutes | Seen once | Phone stopped appearing to ADB until re-plugged. Cause not established |
+| Time for a newly started app to see the phone | 4 to 6 s | The private ADB server has to take over the USB connection |
+
 ### Not yet tested on this phone
 
 S1 to S4, S6 to S12, S14, S15; wireless links; audio; typing in a non-Latin script; anything needing the companion app.
