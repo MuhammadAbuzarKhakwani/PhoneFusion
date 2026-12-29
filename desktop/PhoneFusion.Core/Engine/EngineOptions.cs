@@ -1,0 +1,78 @@
+using System.Globalization;
+
+namespace PhoneFusion.Core.Engine;
+
+/// <summary>
+/// Everything PhoneFusion asks of one engine process, translated to engine command-line flags in one
+/// place. When the engine is upgraded, this file and docs/engine-flags.md are the only things to check.
+/// </summary>
+public sealed record EngineOptions
+{
+    public required string Serial { get; init; }
+    public string WindowTitle { get; init; } = "PhoneFusion";
+
+    /// <summary>Package to start on a new virtual display. Null mirrors the phone's main screen.</summary>
+    public string? AppPackage { get; init; }
+    /// <summary>Virtual display size such as "1080x1920"; null lets the engine copy the phone's.</summary>
+    public string? VirtualDisplaySize { get; init; }
+
+    public bool Video { get; init; } = true;
+    /// <summary>Only one engine process per phone may own audio, or it plays twice.</summary>
+    public bool Audio { get; init; } = true;
+    public bool Window { get; init; } = true;
+    public bool Borderless { get; init; }
+    public bool TurnPhoneScreenOff { get; init; } = true;
+    public bool StayAwake { get; init; } = true;
+    public bool UhidKeyboard { get; init; } = true;
+    public bool UhidMouse { get; init; }
+
+    public int? MaxFps { get; init; }
+    public int? MaxSize { get; init; }
+    public string? VideoBitRate { get; init; }
+    public string? VideoCodec { get; init; }
+    public bool PrintFps { get; init; } = true;
+
+    public (int X, int Y, int Width, int Height)? WindowBounds { get; init; }
+
+    public IReadOnlyList<string> ToArguments()
+    {
+        var a = new List<string> { $"--serial={Serial}", $"--window-title={WindowTitle}" };
+
+        if (!Video) a.Add("--no-video");
+        if (!Audio) a.Add("--no-audio");
+        if (!Window) a.Add("--no-window");
+
+        if (Video && AppPackage is not null)
+        {
+            a.Add(VirtualDisplaySize is null ? "--new-display" : $"--new-display={VirtualDisplaySize}");
+            a.Add($"--start-app={AppPackage}");
+        }
+
+        if (TurnPhoneScreenOff) a.Add("--turn-screen-off");
+        if (StayAwake) a.Add("--stay-awake");
+        if (UhidKeyboard) a.Add("--keyboard=uhid");
+        if (UhidMouse) a.Add("--mouse=uhid");
+
+        if (Video)
+        {
+            if (MaxFps is { } fps) a.Add($"--max-fps={fps}");
+            if (MaxSize is { } size) a.Add($"--max-size={size}");
+            if (VideoBitRate is not null) a.Add($"--video-bit-rate={VideoBitRate}");
+            if (VideoCodec is not null) a.Add($"--video-codec={VideoCodec}");
+            if (PrintFps) a.Add("--print-fps");
+        }
+
+        if (Window)
+        {
+            if (Borderless) a.Add("--window-borderless");
+            if (WindowBounds is { } b)
+            {
+                a.Add($"--window-x={b.X.ToString(CultureInfo.InvariantCulture)}");
+                a.Add($"--window-y={b.Y.ToString(CultureInfo.InvariantCulture)}");
+                a.Add($"--window-width={b.Width.ToString(CultureInfo.InvariantCulture)}");
+                a.Add($"--window-height={b.Height.ToString(CultureInfo.InvariantCulture)}");
+            }
+        }
+        return a;
+    }
+}

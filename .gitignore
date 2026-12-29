@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+.vs/
+*.user
+
+# Engine binaries are fetched and checksum-verified by scripts/fetch-engine.ps1, not committed
+engine/win64/
+engine/*.zip
+
+# Android
+android/**/build/
+android/.gradle/
+android/local.properties
+*.apk
+
+# Experiment scratch
+experiments/**/tmp/

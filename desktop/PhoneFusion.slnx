@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="PhoneFusion.App/PhoneFusion.App.csproj" />
+  <Project Path="PhoneFusion.Core/PhoneFusion.Core.csproj" />
+  <Project Path="PhoneFusion.Protocol/PhoneFusion.Protocol.csproj" />
+  <Project Path="PhoneFusion.Tests/PhoneFusion.Tests.csproj" />
+</Solution>

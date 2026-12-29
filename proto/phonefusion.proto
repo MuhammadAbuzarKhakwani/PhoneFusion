@@ -1,0 +1,157 @@
+// PhoneFusion Protocol, version 1 (draft). Single source for the Windows and Android implementations.
+// Each message travels as the payload of one frame; the frame's type byte is a MessageType value.
+// Frame layout: see docs/DEVELOPMENT_PLAN.md section 3.5 and desktop/PhoneFusion.Protocol/Frame.cs.
+syntax = "proto3";
+
+package phonefusion.v1;
+
+option csharp_namespace = "PhoneFusion.Protocol.V1";
+option java_package = "com.phonefusion.protocol.v1";
+option java_multiple_files = true;
+
+enum MessageType {
+  MESSAGE_TYPE_UNSPECIFIED = 0;
+  // Control channel
+  HELLO = 1;
+  HEARTBEAT = 2;
+  HEARTBEAT_ACK = 3;
+  GOODBYE = 4;
+  NOTIFICATION_POSTED = 10;
+  NOTIFICATION_REMOVED = 11;
+  NOTIFICATION_ACTION = 12;
+  CLIPBOARD_UPDATE = 20;
+  APP_LIST = 30;
+  STATS_SAMPLE = 40;
+  // File channel
+  FILE_OFFER = 50;
+  FILE_ANSWER = 51;
+  CHUNK_HEADER = 52;
+  CHUNK_DATA = 53;   // raw bytes, not a protobuf message
+  CREDIT = 54;
+  FILE_DONE = 55;
+}
+
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  NOTIFICATIONS = 1;
+  QUICK_REPLY = 2;
+  CLIPBOARD_SET = 3;
+  FILE_TRANSFER = 4;
+  ALL_FILES_ACCESS = 5;
+  DEBUG_TOGGLE = 6;
+  DROP = 7;
+}
+
+// First message in each direction. Nothing else is accepted until it validates.
+message Hello {
+  uint32 protocol_version = 1;
+  string app_version = 2;
+  string device_id = 3;      // stable random identifier created at install
+  string device_name = 4;
+  repeated Capability capabilities = 5;
+}
+
+message Heartbeat { uint64 sent_at_ms = 1; }
+message HeartbeatAck { uint64 echo_sent_at_ms = 1; }
+message Goodbye { string reason = 1; }
+
+message NotificationPosted {
+  string key = 1;
+  string package = 2;
+  string app_label = 3;
+  string title = 4;
+  string text = 5;
+  uint64 posted_at_ms = 6;
+  bool redacted = 7;         // Android withheld the content (one-time passwords, Android 15+)
+  bool can_reply = 8;
+  repeated string actions = 9;
+}
+
+message NotificationRemoved { string key = 1; }
+
+message NotificationAction {
+  string key = 1;
+  oneof action {
+    bool dismiss = 2;
+    bool open = 3;
+    string reply_text = 4;
+    uint32 action_index = 5;
+  }
+}
+
+// origin and sequence together stop echo loops: a change that returns to its origin is dropped.
+message ClipboardUpdate {
+  string origin_device_id = 1;
+  uint64 sequence = 2;
+  string text = 3;
+}
+
+message AppInfo {
+  string package = 1;
+  string label = 2;
+  bytes icon_sha256 = 3;     // icon bytes are fetched once over the file channel and cached by hash
+}
+message AppList { repeated AppInfo apps = 1; }
+
+message CpuCore { uint32 index = 1; float busy_percent = 2; uint32 frequency_khz = 3; }
+message ProcessInfo {
+  uint32 pid = 1;
+  string name = 2;
+  string state = 3;
+  int32 priority = 4;
+  int32 nice = 5;
+  string scheduling_group = 6;
+  uint64 rss_kb = 7;
+  float cpu_percent = 8;
+}
+message StatsSample {
+  uint64 taken_at_ms = 1;
+  repeated CpuCore cores = 2;
+  uint64 mem_total_kb = 3;
+  uint64 mem_free_kb = 4;
+  uint64 mem_cached_kb = 5;
+  uint64 swap_used_kb = 6;
+  float pressure_cpu_avg10 = 7;
+  float pressure_memory_avg10 = 8;
+  float pressure_io_avg10 = 9;
+  uint32 battery_percent = 10;
+  float battery_temp_c = 11;
+  uint64 net_rx_bytes = 12;
+  uint64 net_tx_bytes = 13;
+  repeated ProcessInfo processes = 14;
+}
+
+message FileEntry {
+  uint32 file_id = 1;
+  string name = 2;
+  uint64 size = 3;
+  string mime_type = 4;
+  uint32 chunk_size = 5;
+  int32 priority = 6;        // used by the transfer scheduler's priority policy
+}
+message FileOffer {
+  uint64 transfer_id = 1;
+  repeated FileEntry files = 2;
+  bytes thumbnail_jpeg = 3;
+}
+message FileAnswer {
+  uint64 transfer_id = 1;
+  bool accepted = 2;
+  // For resume: per file, a bitmap of chunks the receiver already holds and has verified.
+  map<uint32, bytes> verified_chunks = 3;
+}
+message ChunkHeader {
+  uint64 transfer_id = 1;
+  uint32 file_id = 2;
+  uint32 chunk_index = 3;
+  uint32 length = 4;
+  bytes sha256 = 5;
+}
+message Credit { uint64 transfer_id = 1; uint32 chunks = 2; }
+message FileDone {
+  uint64 transfer_id = 1;
+  uint32 file_id = 2;
+  bytes file_sha256 = 3;     // SHA-256 over the ordered chunk hashes
+  bool ok = 4;
+  string error = 5;
+}

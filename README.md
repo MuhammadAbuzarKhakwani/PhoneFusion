@@ -1,0 +1,35 @@
+# PhoneFusion
+
+Use an Android phone from a Windows laptop as a window on the desktop. Operating Systems semester project.
+Scope: `docs/PhoneFusion - Scope and Feature Specification.pdf`. Plan: `docs/DEVELOPMENT_PLAN.md`.
+
+## Build and run
+
+Needs the .NET 10 SDK on Windows 10 or 11.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\fetch-engine.ps1   # once: downloads and verifies scrcpy 5.2
+dotnet test desktop\PhoneFusion.slnx
+dotnet run --project desktop\PhoneFusion.App
+```
+
+PhoneFusion starts in the notification area. With a phone plugged in and USB debugging allowed,
+press **Ctrl+Alt+P** or click the tray icon to open the phone.
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `desktop/PhoneFusion.Core` | Session supervisor (OS1): job object, child processes, restart policy, private ADB server, engine launch |
+| `desktop/PhoneFusion.Protocol` | PhoneFusion Protocol: framing, control connection with handshake and heartbeats |
+| `proto/` | Protocol schema shared by the Windows and Android sides |
+| `desktop/PhoneFusion.App` | Tray host, hotkey, status window |
+| `desktop/PhoneFusion.Tests` | Unit tests and a real-engine integration test |
+| `engine/` | Pinned scrcpy release, unmodified (Apache 2.0), fetched by script |
+| `android/`, `compat/`, `experiments/` | Filled in by later milestones |
+
+## Third-party software
+
+The mirroring engine is [scrcpy](https://github.com/Genymobile/scrcpy) by Genymobile, Apache License 2.0,
+shipped unmodified together with ADB, FFmpeg and SDL exactly as in its release. PhoneFusion starts and
+supervises it as a child process; it does not modify or reimplement it.

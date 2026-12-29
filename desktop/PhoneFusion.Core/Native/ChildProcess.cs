@@ -1,0 +1,232 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace PhoneFusion.Core.Native;
+
+public enum ProcessPriority : uint
+{
+    Idle = 0x40, BelowNormal = 0x4000, Normal = 0x20, AboveNormal = 0x8000, High = 0x80,
+}
+
+/// <summary>What to run: executable, arguments and extra environment variables.</summary>
+public sealed record ProcessSpec(string Executable, IReadOnlyList<string> Arguments)
+{
+    public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
+    public string? WorkingDirectory { get; init; }
+}
+
+/// <summary>
+/// A child process created directly with CreateProcess so that it can be:
+///   1. created suspended, 2. placed in the job object, 3. only then allowed to run.
+/// That order closes the window in which a child could start its own children outside the job.
+/// Standard output and standard error are merged into one anonymous pipe that the parent reads.
+/// </summary>
+public sealed class ChildProcess : IDisposable
+{
+    private IntPtr _process;
+    private readonly Task<int> _exit;
+    private readonly Task _pump;
+
+    public int Id { get; }
+    public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Completes with the exit code when the process has ended and its output is drained.</summary>
+    public Task<int> Exited => _exit;
+
+    private ChildProcess(IntPtr process, int id, SafeFileHandle outputRead, Action<string>? onLine)
+    {
+        _process = process;
+        Id = id;
+        _pump = Task.Run(() => PumpOutput(outputRead, onLine));
+        _exit = Task.Run(async () =>
+        {
+            Win32.WaitForSingleObject(process, Win32.INFINITE);
+            Win32.GetExitCodeProcess(process, out var code);
+            // Normally the pipe ends with the process. If a descendant still holds it open, do not let
+            // that delay the exit report: two seconds is enough to drain what the process itself wrote.
+            await Task.WhenAny(_pump, Task.Delay(2000)).ConfigureAwait(false);
+            return unchecked((int)code);
+        });
+    }
+
+    public static ChildProcess Start(ProcessSpec spec, JobObject job, Action<string>? onOutputLine = null)
+    {
+        var inherit = new Win32.SECURITY_ATTRIBUTES
+        {
+            nLength = Marshal.SizeOf<Win32.SECURITY_ATTRIBUTES>(), bInheritHandle = true,
+        };
+        if (!Win32.CreatePipe(out var read, out var write, ref inherit, 0)) throw new Win32Exception();
+        // The parent's end of the pipe must not leak into the child, or the pipe never reports end-of-file.
+        Win32.SetHandleInformation(read, Win32.HANDLE_FLAG_INHERIT, 0);
+        var nul = Win32.CreateFile("NUL", Win32.GENERIC_READ, Win32.FILE_SHARE_READ_WRITE, ref inherit,
+            Win32.OPEN_EXISTING, 0, IntPtr.Zero);
+
+        var startup = new Win32.STARTUPINFOEX();
+        startup.StartupInfo.cb = Marshal.SizeOf<Win32.STARTUPINFOEX>();
+        startup.StartupInfo.dwFlags = Win32.STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = nul.DangerousGetHandle();
+        startup.StartupInfo.hStdOutput = write.DangerousGetHandle();
+        startup.StartupInfo.hStdError = write.DangerousGetHandle();
+
+        // Restrict inheritance to exactly these two handles. Without the list, a child inherits every
+        // inheritable handle in the parent, including the pipe ends of other children being started at
+        // the same moment; a long-lived child would then hold another child's pipe open for ever.
+        var handles = Marshal.AllocHGlobal(IntPtr.Size * 2);
+        Marshal.WriteIntPtr(handles, 0, nul.DangerousGetHandle());
+        Marshal.WriteIntPtr(handles, IntPtr.Size, write.DangerousGetHandle());
+        var listSize = IntPtr.Zero;
+        Win32.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref listSize);
+        startup.lpAttributeList = Marshal.AllocHGlobal(listSize);
+        var listReady = false;
+
+        var environment = Marshal.StringToHGlobalUni(BuildEnvironmentBlock(spec.Environment));
+        Win32.PROCESS_INFORMATION info;
+        try
+        {
+            if (!Win32.InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, ref listSize))
+                throw new Win32Exception();
+            listReady = true;
+            if (!Win32.UpdateProcThreadAttribute(startup.lpAttributeList, 0, Win32.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                    handles, IntPtr.Size * 2, IntPtr.Zero, IntPtr.Zero))
+                throw new Win32Exception();
+
+            var commandLine = new StringBuilder(BuildCommandLine(spec.Executable, spec.Arguments));
+            var flags = Win32.CREATE_SUSPENDED | Win32.CREATE_NO_WINDOW | Win32.CREATE_UNICODE_ENVIRONMENT
+                        | Win32.EXTENDED_STARTUPINFO_PRESENT;
+            if (!Win32.CreateProcess(spec.Executable, commandLine, IntPtr.Zero, IntPtr.Zero, true, flags,
+                    environment, spec.WorkingDirectory, ref startup, out info))
+            {
+                var error = new Win32Exception();
+                throw new InvalidOperationException($"Could not start '{spec.Executable}': {error.Message}", error);
+            }
+        }
+        catch
+        {
+            read.Dispose();
+            throw;
+        }
+        finally
+        {
+            if (listReady) Win32.DeleteProcThreadAttributeList(startup.lpAttributeList);
+            Marshal.FreeHGlobal(startup.lpAttributeList);
+            Marshal.FreeHGlobal(handles);
+            Marshal.FreeHGlobal(environment);
+            write.Dispose(); // the child holds its own copy; ours must close so the pipe can end
+            nul.Dispose();
+        }
+
+        try
+        {
+            job.Assign(info.hProcess);
+        }
+        catch
+        {
+            Win32.TerminateProcess(info.hProcess, 1);
+            Win32.CloseHandle(info.hThread);
+            Win32.CloseHandle(info.hProcess);
+            read.Dispose();
+            throw;
+        }
+        var child = new ChildProcess(info.hProcess, info.dwProcessId, read, onOutputLine);
+        Win32.ResumeThread(info.hThread);
+        Win32.CloseHandle(info.hThread);
+        return child;
+    }
+
+    /// <summary>Runs a short command to completion and returns its exit code and combined output.</summary>
+    public static async Task<(int ExitCode, string Output)> RunAsync(ProcessSpec spec, JobObject job,
+        TimeSpan timeout)
+    {
+        var output = new StringBuilder();
+        using var child = Start(spec, job, line => { lock (output) output.AppendLine(line); });
+        if (await Task.WhenAny(child.Exited, Task.Delay(timeout)).ConfigureAwait(false) != child.Exited)
+        {
+            child.Kill();
+            await child.Exited.ConfigureAwait(false);
+            throw new TimeoutException($"'{Path.GetFileName(spec.Executable)}' did not finish in {timeout.TotalSeconds:0} s");
+        }
+        lock (output) return (child.Exited.Result, output.ToString());
+    }
+
+    public void Kill()
+    {
+        if (_process != IntPtr.Zero) Win32.TerminateProcess(_process, 1);
+    }
+
+    /// <summary>Sets the Windows priority class. Used by OS1 and measured in experiment E2.</summary>
+    public void SetPriority(ProcessPriority priority)
+    {
+        if (!Win32.SetPriorityClass(_process, (uint)priority)) throw new Win32Exception();
+    }
+
+    /// <summary>Pins the process to the cores whose bits are set in <paramref name="mask"/>.</summary>
+    public void SetAffinity(ulong mask)
+    {
+        if (!Win32.SetProcessAffinityMask(_process, (UIntPtr)mask)) throw new Win32Exception();
+    }
+
+    /// <summary>Bytes the process has read and written so far; the dashboard derives stream bitrate from this.</summary>
+    public (ulong Read, ulong Written) GetIoBytes() =>
+        Win32.GetProcessIoCounters(_process, out var c) ? (c.ReadTransferCount, c.WriteTransferCount) : (0, 0);
+
+    private static void PumpOutput(SafeFileHandle read, Action<string>? onLine)
+    {
+        using var stream = new FileStream(read, FileAccess.Read, 4096, isAsync: false);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        try
+        {
+            while (reader.ReadLine() is { } line)
+            {
+                try { onLine?.Invoke(line); } catch { /* a listener must never stop the pump */ }
+            }
+        }
+        catch (IOException) { /* pipe broken: the child has gone */ }
+    }
+
+    internal static string BuildCommandLine(string executable, IEnumerable<string> arguments)
+    {
+        var sb = new StringBuilder();
+        AppendArgument(sb, executable);
+        foreach (var argument in arguments) { sb.Append(' '); AppendArgument(sb, argument); }
+        return sb.ToString();
+    }
+
+    // Quoting rules of the Microsoft C runtime, which both adb and the engine use to split arguments.
+    private static void AppendArgument(StringBuilder sb, string argument)
+    {
+        if (argument.Length > 0 && argument.IndexOfAny([' ', '\t', '"']) < 0) { sb.Append(argument); return; }
+        sb.Append('"');
+        var backslashes = 0;
+        foreach (var c in argument)
+        {
+            if (c == '\\') { backslashes++; continue; }
+            if (c == '"') sb.Append('\\', backslashes * 2 + 1);
+            else sb.Append('\\', backslashes);
+            backslashes = 0;
+            sb.Append(c);
+        }
+        sb.Append('\\', backslashes * 2).Append('"');
+    }
+
+    private static string BuildEnvironmentBlock(IReadOnlyDictionary<string, string> overrides)
+    {
+        var variables = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry entry in System.Environment.GetEnvironmentVariables())
+            variables[(string)entry.Key] = (string?)entry.Value ?? "";
+        foreach (var (key, value) in overrides) variables[key] = value;
+        var sb = new StringBuilder();
+        foreach (var (key, value) in variables) sb.Append(key).Append('=').Append(value).Append('\0');
+        return sb.Append('\0').ToString();
+    }
+
+    public void Dispose()
+    {
+        var handle = Interlocked.Exchange(ref _process, IntPtr.Zero);
+        if (handle == IntPtr.Zero) return;
+        // Wait for the exit task before closing the handle it is waiting on.
+        if (!_exit.IsCompleted) { Win32.TerminateProcess(handle, 1); _exit.Wait(TimeSpan.FromSeconds(5)); }
+        Win32.CloseHandle(handle);
+    }
+}

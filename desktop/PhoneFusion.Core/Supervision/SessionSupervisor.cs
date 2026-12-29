@@ -1,0 +1,127 @@
+using PhoneFusion.Core.Engine;
+using PhoneFusion.Core.Native;
+
+namespace PhoneFusion.Core.Supervision;
+
+/// <summary>
+/// The session supervisor (OS1). Owns the job object, the private ADB server and every engine process.
+/// It creates them as children, reads their output through pipes, records exit codes, restarts them by
+/// policy, and guarantees none of them outlives PhoneFusion.
+/// </summary>
+public sealed class SessionSupervisor : IAsyncDisposable
+{
+    private readonly EnginePaths _paths;
+    private readonly JobObject _job = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly object _gate = new();
+    private readonly List<SupervisedProcess> _engines = [];
+    private SupervisedProcess? _adbServer;
+    private Task? _deviceLoop;
+    private IReadOnlyList<AdbDevice> _devices = [];
+
+    public Adb Adb { get; }
+
+    /// <summary>Source name and one line of text, from the supervisor or any child's output pipe.</summary>
+    public event Action<string, string>? Log;
+    public event Action<IReadOnlyList<AdbDevice>>? DevicesChanged;
+
+    public SessionSupervisor(EnginePaths paths)
+    {
+        _paths = paths;
+        Adb = new Adb(paths, _job);
+    }
+
+    public IReadOnlyList<AdbDevice> Devices { get { lock (_gate) return _devices; } }
+
+    public IReadOnlyList<SupervisedProcess> Engines { get { lock (_gate) return _engines.ToArray(); } }
+
+    public SupervisedProcess? AdbServer => _adbServer;
+
+    public void Start()
+    {
+        if (_adbServer is not null) return;
+        _adbServer = new SupervisedProcess("adb", () => Adb.ServerSpec, _job);
+        _adbServer.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
+        _adbServer.StateChanged += (p, state) => Log?.Invoke(p.Name, $"[supervisor] {state}");
+        _adbServer.Start();
+        Log?.Invoke("supervisor", $"private ADB server on port {Adb.Port}");
+        _deviceLoop = Task.Run(DeviceLoop);
+    }
+
+    /// <summary>
+    /// Opens one engine window. The process is restarted if it fails, and each restart first waits
+    /// until the phone is connected and authorised again, so a pulled cable heals by itself.
+    /// A clean exit (the user closed the window) ends the session.
+    /// </summary>
+    public SupervisedProcess OpenWindow(EngineOptions options)
+    {
+        var name = options.AppPackage ?? "mirror";
+        var engine = new SupervisedProcess(name,
+            () => new ProcessSpec(_paths.Client, options.ToArguments())
+            {
+                Environment = Adb.Environment,
+                WorkingDirectory = _paths.Directory,
+            },
+            _job, ExitHandling.RestartOnFailure)
+        {
+            ReadyGate = token => WaitForDeviceAsync(options.Serial, token),
+        };
+        engine.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
+        engine.StateChanged += (p, state) => Log?.Invoke(p.Name, $"[supervisor] {state}");
+        engine.Ended += (p, clean) =>
+        {
+            lock (_gate) _engines.Remove(p);
+            Log?.Invoke(p.Name, clean ? "[supervisor] closed by user" : "[supervisor] crash loop: giving up");
+        };
+        lock (_gate) _engines.Add(engine);
+        engine.Start();
+        return engine;
+    }
+
+    private async Task WaitForDeviceAsync(string serial, CancellationToken token)
+    {
+        while (!Devices.Any(d => d.Serial == serial && d.State == DeviceState.Device))
+            await Task.Delay(250, token).ConfigureAwait(false);
+    }
+
+    private async Task DeviceLoop()
+    {
+        var token = _stop.Token;
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                var devices = await Adb.ListDevicesAsync().ConfigureAwait(false);
+                bool changed;
+                lock (_gate)
+                {
+                    changed = !devices.SequenceEqual(_devices);
+                    _devices = devices;
+                }
+                if (changed)
+                {
+                    Log?.Invoke("supervisor", devices.Count == 0
+                        ? "no phone connected"
+                        : string.Join(", ", devices.Select(d => $"{d.Serial} ({d.State})")));
+                    DevicesChanged?.Invoke(devices);
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                Log?.Invoke("supervisor", $"device check failed: {e.Message}");
+            }
+            try { await Task.Delay(1000, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        if (_deviceLoop is not null) await _deviceLoop.ConfigureAwait(false);
+        foreach (var engine in Engines) await engine.DisposeAsync().ConfigureAwait(false);
+        if (_adbServer is not null) await _adbServer.DisposeAsync().ConfigureAwait(false);
+        _job.Dispose(); // anything still alive is terminated by the kernel here
+        _stop.Dispose();
+    }
+}
