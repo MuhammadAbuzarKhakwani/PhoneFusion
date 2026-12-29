@@ -35,14 +35,16 @@ public sealed class ChildProcess : IDisposable
     /// <summary>Completes with the exit code when the process has ended and its output is drained.</summary>
     public Task<int> Exited => _exit;
 
-    private ChildProcess(IntPtr process, int id, SafeFileHandle outputRead, Action<string>? onLine)
+    private ChildProcess(IntPtr process, int id, SafeFileHandle outputRead, Action<string>? onLine,
+        Action<ReadOnlyMemory<byte>>? onBytes)
     {
         _process = process;
         Id = id;
         // Both of these block for the life of the child, so each gets a dedicated thread. Parking them
         // on the shared thread pool would starve timers and network callbacks (heartbeats among them).
-        _pump = Task.Factory.StartNew(() => PumpOutput(outputRead, onLine), CancellationToken.None,
-            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        _pump = Task.Factory.StartNew(
+            () => { if (onBytes is null) PumpOutput(outputRead, onLine); else PumpBytes(outputRead, onBytes); },
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         var exitCode = Task.Factory.StartNew(() =>
         {
             Win32.WaitForSingleObject(process, Win32.INFINITE);
@@ -59,7 +61,13 @@ public sealed class ChildProcess : IDisposable
         });
     }
 
-    public static ChildProcess Start(ProcessSpec spec, JobObject job, Action<string>? onOutputLine = null)
+    /// <param name="onOutputLine">Receives the child's output as text lines.</param>
+    /// <param name="onOutputBytes">
+    /// If given, the child's output is delivered as raw bytes instead of lines, for children that write
+    /// binary data (the statistics agent). The memory is only valid during the call.
+    /// </param>
+    public static ChildProcess Start(ProcessSpec spec, JobObject job, Action<string>? onOutputLine = null,
+        Action<ReadOnlyMemory<byte>>? onOutputBytes = null)
     {
         var inherit = new Win32.SECURITY_ATTRIBUTES
         {
@@ -137,7 +145,7 @@ public sealed class ChildProcess : IDisposable
             read.Dispose();
             throw;
         }
-        var child = new ChildProcess(info.hProcess, info.dwProcessId, read, onOutputLine);
+        var child = new ChildProcess(info.hProcess, info.dwProcessId, read, onOutputLine, onOutputBytes);
         Win32.ResumeThread(info.hThread);
         Win32.CloseHandle(info.hThread);
         return child;
@@ -188,6 +196,21 @@ public sealed class ChildProcess : IDisposable
             while (reader.ReadLine() is { } line)
             {
                 try { onLine?.Invoke(line); } catch { /* a listener must never stop the pump */ }
+            }
+        }
+        catch (IOException) { /* pipe broken: the child has gone */ }
+    }
+
+    private static void PumpBytes(SafeFileHandle read, Action<ReadOnlyMemory<byte>> onBytes)
+    {
+        using var stream = new FileStream(read, FileAccess.Read, 1, isAsync: false);
+        var buffer = new byte[64 * 1024];
+        try
+        {
+            int n;
+            while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                try { onBytes(buffer.AsMemory(0, n)); } catch { /* a listener must never stop the pump */ }
             }
         }
         catch (IOException) { /* pipe broken: the child has gone */ }
