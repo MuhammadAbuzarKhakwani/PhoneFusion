@@ -120,12 +120,27 @@ public class PhoneLockTests
     }
 
     [Theory]
-    [InlineData("Physical size: 1220x2712", "input swipe 610 2305 610 678 250")]
-    [InlineData("Physical size: 1080x2400\nOverride size: 720x1600", "input swipe 360 1360 360 400 250")] // the override is what input uses
-    [InlineData("garbage", "input swipe 540 2040 540 600 250")]
-    public void The_swipe_is_scaled_to_the_phone_screen(string wmSize, string expected)
+    [InlineData("1234", "input keyevent 8 9 10 11 66")]
+    [InlineData("9070", "input keyevent 16 7 14 7 66")]
+    public void The_pin_is_sent_as_key_codes_in_one_command(string pin, string expected)
     {
-        Assert.Equal(expected, PhoneLock.SwipeUpCommand(wmSize));
+        Assert.Equal(expected, PhoneLock.KeyEventsFor(pin));
+    }
+
+    [Fact]
+    public void Only_digits_can_ever_be_turned_into_a_phone_command()
+    {
+        Assert.Throws<ArgumentException>(() => PhoneLock.KeyEventsFor("12; reboot"));
+        Assert.Throws<ArgumentException>(() => PhoneLock.KeyEventsFor("abcd"));
+    }
+
+    [Fact]
+    public void The_preparation_script_types_nothing_and_holds_no_pin()
+    {
+        Assert.DoesNotContain("input text", PhoneLock.PrepareScript);
+        Assert.DoesNotContain(" 66", PhoneLock.PrepareScript);        // no Enter
+        Assert.DoesNotContain("dismiss-keyguard", PhoneLock.PrepareScript); // raises the fingerprint prompt, not the pad
+        Assert.Contains("KEYCODE_WAKEUP", PhoneLock.PrepareScript);
     }
 
     [Theory]

@@ -36,54 +36,61 @@ public sealed class PhoneLock(Adb adb)
         return PinPad.Unknown; // a phone whose dump has none of these fields
     }
 
-    /// <summary>The swipe that raises the PIN pad: up the middle of the screen, from 85% to 25% of its height.</summary>
-    public static string SwipeUpCommand(string wmSizeOutput)
+    /// <summary>
+    /// A script run on the phone in one command: wake, swipe up the middle of the screen, and poll until
+    /// the phone reports its PIN pad. It prints PAD, UNKNOWN (this phone's dump has no such fields, so a
+    /// short wait was used instead) or FAIL. Doing the loop on the phone avoids a laptop round trip per step.
+    /// Found on a Motorola with a fingerprint sensor: "wm dismiss-keyguard" raises the fingerprint prompt,
+    /// not the PIN pad, so it is not used; a swipe from the fingerprint prompt reaches the pad.
+    /// </summary>
+    public const string PrepareScript =
+        "s=$(wm size | tail -n 1); s=${s##*: }; w=${s%x*}; h=${s#*x}; " +
+        "x=$((w/2)); y1=$((h*85/100)); y2=$((h*25/100)); " +
+        "input keyevent KEYCODE_WAKEUP; n=0; " +
+        "while [ $n -lt 4 ]; do " +
+        "input swipe $x $y1 $x $y2 120; i=0; " +
+        "while [ $i -lt 5 ]; do " +
+        "d=$(dumpsys activity service com.android.systemui | grep -E 'mBouncerShowing=|mAlternateBouncerShowing='); " +
+        "case \"$d\" in *mAlternateBouncerShowing=true*) break;; *mBouncerShowing=true*) echo PAD; exit 0;; esac; " +
+        "if [ -z \"$d\" ]; then sleep 0.6; echo UNKNOWN; exit 0; fi; " +
+        "i=$((i+1)); done; " +
+        "n=$((n+1)); done; echo FAIL";
+
+    /// <summary>The PIN as key codes followed by Enter, so every digit goes in with a single command.</summary>
+    public static string KeyEventsFor(string pin)
     {
-        var match = System.Text.RegularExpressions.Regex.Matches(wmSizeOutput, @"(\d+)x(\d+)").LastOrDefault();
-        var (width, height) = match is null ? (1080, 2400) : (int.Parse(match.Groups[1].Value), int.Parse(match.Groups[2].Value));
-        return $"input swipe {width / 2} {height * 85 / 100} {width / 2} {height * 25 / 100} 250";
+        if (!PinVault.IsValidPin(pin)) throw new ArgumentException("The PIN must be 4 to 16 digits.", nameof(pin));
+        return "input keyevent " + string.Join(' ', pin.Select(c => 7 + (c - '0'))) + " 66"; // KEYCODE_0 is 7, Enter is 66
     }
 
     /// <summary>
-    /// Wakes the phone, swipes up to the PIN pad, waits until the phone reports the pad is showing, then
-    /// types the PIN and confirms it.
-    /// Returns true once the lock screen has gone, false if the phone is still locked after three seconds
-    /// (a wrong PIN, or a phone that wants something other than a PIN).
-    /// Found on a Motorola with a fingerprint sensor: "wm dismiss-keyguard" raises the fingerprint prompt,
-    /// not the PIN pad, so it is not used.
+    /// Brings a locked phone to its PIN pad. Safe to run while the user is still at the fingerprint
+    /// prompt: it types nothing.
     /// </summary>
+    public async Task<PinPad> PrepareAsync(string serial)
+    {
+        var (_, output) = await adb.ShellAsync(serial, PrepareScript, TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+        return output.Contains("PAD") ? PinPad.Showing : output.Contains("UNKNOWN") ? PinPad.Unknown : PinPad.NotShowing;
+    }
+
+    /// <summary>Types the PIN at the pad and waits for the lock screen to go. False if it is still locked after three seconds.</summary>
+    public async Task<bool> EnterPinAsync(string serial, string pin)
+    {
+        await adb.ShellAsync(serial, KeyEventsFor(pin)).ConfigureAwait(false);
+        for (var i = 0; i < 20; i++)
+        {
+            if (!await IsLockedAsync(serial).ConfigureAwait(false)) return true;
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+        return false;
+    }
+
+    /// <summary>Prepare, then enter the PIN. Never types unless the phone is at its PIN pad.</summary>
     public async Task<bool> UnlockAsync(string serial, string pin)
     {
         if (!PinVault.IsValidPin(pin)) throw new ArgumentException("The PIN must be 4 to 16 digits.", nameof(pin));
         if (!await IsLockedAsync(serial).ConfigureAwait(false)) return true;
-
-        const string probe = "dumpsys activity service com.android.systemui | grep -E 'mBouncerShowing=|mAlternateBouncerShowing=|mPrimaryBouncerIsOrWillBeShowing='";
-        var (_, size) = await adb.ShellAsync(serial, "wm size").ConfigureAwait(false);
-        var swipe = SwipeUpCommand(size);
-        await adb.ShellAsync(serial, "input keyevent KEYCODE_WAKEUP").ConfigureAwait(false);
-        await Task.Delay(400).ConfigureAwait(false);
-
-        var pad = PinPad.NotShowing;
-        for (var attempt = 0; attempt < 3 && pad != PinPad.Showing; attempt++)
-        {
-            await adb.ShellAsync(serial, swipe).ConfigureAwait(false);
-            for (var i = 0; i < 6 && pad != PinPad.Showing; i++)
-            {
-                await Task.Delay(250).ConfigureAwait(false);
-                pad = ReadPinPad((await adb.ShellAsync(serial, probe).ConfigureAwait(false)).Output);
-                if (pad == PinPad.Unknown) break; // cannot be read on this phone: rely on the delay
-            }
-            if (pad == PinPad.Unknown) { await Task.Delay(600).ConfigureAwait(false); break; }
-        }
-        if (pad is PinPad.NotShowing or PinPad.FingerprintPrompt) return false; // never type a PIN at the wrong screen
-
-        await adb.ShellAsync(serial, $"input text {pin}; input keyevent KEYCODE_ENTER").ConfigureAwait(false);
-
-        for (var i = 0; i < 12; i++)
-        {
-            await Task.Delay(250).ConfigureAwait(false);
-            if (!await IsLockedAsync(serial).ConfigureAwait(false)) return true;
-        }
-        return false;
+        if (await PrepareAsync(serial).ConfigureAwait(false) == PinPad.NotShowing) return false;
+        return await EnterPinAsync(serial, pin).ConfigureAwait(false);
     }
 }

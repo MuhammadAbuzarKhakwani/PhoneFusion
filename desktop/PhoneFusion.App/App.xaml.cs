@@ -157,15 +157,29 @@ public partial class App : System.Windows.Application, ITrayActions
                 return;
             }
             Log("phone is locked: asking Windows Hello");
+            // While the fingerprint prompt is on screen, bring the phone to its PIN pad. Nothing is typed
+            // until the fingerprint is accepted, and by then the pad is usually already waiting.
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var preparing = _phoneLock.PrepareAsync(serial);
             var pin = await _vault!.RevealAsync(serial);
+            var helloMs = watch.ElapsedMilliseconds;
             if (pin is null)
             {
                 Log("unlock cancelled, or the saved PIN can no longer be read");
                 _tray?.Notify("Unlock cancelled. If Windows Hello was reset, set up fingerprint unlock again.");
                 return;
             }
-            var unlocked = await _phoneLock.UnlockAsync(serial, pin);
-            Log(unlocked ? "phone unlocked" : "the phone did not accept the saved PIN");
+            var pad = await preparing;
+            var padMs = watch.ElapsedMilliseconds;
+            if (pad == PhoneLock.PinPad.NotShowing)
+            {
+                Log("could not reach the phone's PIN pad; nothing was typed");
+                _tray?.Notify("Could not reach the phone's PIN pad. Unlock it on the phone this time.");
+                return;
+            }
+            var unlocked = await _phoneLock.EnterPinAsync(serial, pin);
+            Log($"{(unlocked ? "phone unlocked" : "the phone did not accept the saved PIN")} " +
+                $"(fingerprint accepted at {helloMs} ms, PIN pad ready at {padMs} ms, done at {watch.ElapsedMilliseconds} ms)");
             if (!unlocked) _tray?.Notify("The phone did not accept the saved PIN. Has it changed?");
         }
         catch (Exception e) { Log($"unlock failed: {e.Message}"); }
