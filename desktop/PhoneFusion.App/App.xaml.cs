@@ -20,6 +20,9 @@ public partial class App : System.Windows.Application, ITrayActions
     private LogFile? _log;
     private Settings _settings = new();
     private SupervisedProcess? _mirror, _camera;
+    private PhoneFusion.Core.Security.PinVault? _vault;
+    private PhoneLock? _phoneLock;
+    private int _unlocking;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -43,6 +46,10 @@ public partial class App : System.Windows.Application, ITrayActions
         else
         {
             _supervisor = new SessionSupervisor(paths);
+            _phoneLock = new PhoneLock(_supervisor.Adb);
+            _vault = new PhoneFusion.Core.Security.PinVault(
+                System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "unlock.json"),
+                HelloKey.SignAsync);
             _supervisor.Log += (source, line) => { _status.AddLog(source, line); _log.Write(source, line); };
             _supervisor.DevicesChanged += devices => _status.SetDeviceStatus(Describe(devices));
             // "--open" and "--camera=back|front" act as soon as a phone is ready: used by shortcuts and
@@ -109,6 +116,62 @@ public partial class App : System.Windows.Application, ITrayActions
         options = _settings.Sound.Apply(options);
         Log($"opening phone: quality {_settings.Quality}, sound on {_settings.Sound}");
         _mirror = _supervisor!.OpenWindow(options);
+        // If the phone is locked and fingerprint unlock is set up, offer the Hello prompt straight away.
+        if (_vault!.Has(phone.Serial)) _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
+    }
+
+    public void UnlockPhone()
+    {
+        if (ReadyPhone() is not { } phone) return;
+        if (!_vault!.Has(phone.Serial)) { SetUpFingerprintUnlock(); return; }
+        _ = UnlockAsync(phone.Serial, askIfNotLocked: true);
+    }
+
+    private async Task UnlockAsync(string serial, bool askIfNotLocked)
+    {
+        if (Interlocked.Exchange(ref _unlocking, 1) != 0) return; // one Hello prompt at a time
+        try
+        {
+            if (!await _phoneLock!.IsLockedAsync(serial))
+            {
+                if (askIfNotLocked) _tray?.Notify("The phone is already unlocked.");
+                return;
+            }
+            Log("phone is locked: asking Windows Hello");
+            var pin = await _vault!.RevealAsync(serial);
+            if (pin is null)
+            {
+                Log("unlock cancelled, or the saved PIN can no longer be read");
+                _tray?.Notify("Unlock cancelled. If Windows Hello was reset, set up fingerprint unlock again.");
+                return;
+            }
+            var unlocked = await _phoneLock.UnlockAsync(serial, pin);
+            Log(unlocked ? "phone unlocked" : "the phone did not accept the saved PIN");
+            if (!unlocked) _tray?.Notify("The phone did not accept the saved PIN. Has it changed?");
+        }
+        catch (Exception e) { Log($"unlock failed: {e.Message}"); }
+        finally { Interlocked.Exchange(ref _unlocking, 0); }
+    }
+
+    public async void SetUpFingerprintUnlock()
+    {
+        if (ReadyPhone() is not { } phone) return;
+        if (!await HelloKey.IsAvailableAsync())
+        {
+            _tray?.Notify("Windows Hello is not set up on this laptop. Set it up in Windows Settings, Accounts, Sign-in options.");
+            return;
+        }
+        var saved = new PinSetupWindow(pin => _vault!.StoreAsync(phone.Serial, pin)).ShowDialog() == true;
+        Log(saved ? "fingerprint unlock set up for this phone" : "fingerprint unlock setup cancelled");
+        if (saved) _tray?.Notify("Fingerprint unlock is on. It will ask when the phone is locked.");
+    }
+
+    public async void TurnOffFingerprintUnlock()
+    {
+        foreach (var device in _supervisor?.Devices ?? []) _vault?.Forget(device.Serial);
+        await HelloKey.DeleteAsync();
+        Log("fingerprint unlock turned off; saved PIN erased");
+        _tray?.Notify("Fingerprint unlock is off and the saved PIN has been erased.");
     }
 
     public void OpenPhoneCamera(string facing)

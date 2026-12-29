@@ -12,6 +12,9 @@ public interface ITrayActions
     void OpenLaptopCamera();
     void SetSound(AudioRoute route);
     void SetQuality(QualityPreset preset);
+    void UnlockPhone();
+    void SetUpFingerprintUnlock();
+    void TurnOffFingerprintUnlock();
     void ShowStatus();
     void Exit();
 }
@@ -57,6 +60,12 @@ public sealed class TrayIcon : IDisposable
             quality.DropDownItems.Add(item);
         }
         menu.Items.Add(quality);
+
+        var unlock = new ToolStripMenuItem("Fingerprint unlock");
+        unlock.DropDownItems.Add("Unlock phone now", null, (_, _) => actions.UnlockPhone());
+        unlock.DropDownItems.Add("Set up or change PIN…", null, (_, _) => actions.SetUpFingerprintUnlock());
+        unlock.DropDownItems.Add("Turn off and forget PIN", null, (_, _) => actions.TurnOffFingerprintUnlock());
+        menu.Items.Add(unlock);
 
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Status and log", null, (_, _) => actions.ShowStatus());
