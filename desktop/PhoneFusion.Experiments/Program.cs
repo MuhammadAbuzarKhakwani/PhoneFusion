@@ -13,7 +13,73 @@ switch (args.FirstOrDefault())
 {
     case "e10": RunE10(); break;
     case "race": RunRace(); break;
-    default: Console.WriteLine("usage: e10 | race"); break;
+    case "e5-loopback": await RunE5LoopbackAsync(args.Skip(1).Select(int.Parse).FirstOrDefault(1024)); break;
+    default: Console.WriteLine("usage: e10 | race | e5-loopback [megabytes]"); break;
+}
+
+// Sends one large file through the real file channel over loopback TCP with 1, 2, 4 and 8 connections
+// and two chunk sizes. No phone and no radio: this measures the pipeline itself (read, hash, frame,
+// verify, write) and proves integrity at size. The USB and Wi-Fi runs of E5 reuse this harness.
+static async Task RunE5LoopbackAsync(int megabytes)
+{
+    var dir = OutputDirectory("e5");
+    var work = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "pf-e5-" + Guid.NewGuid().ToString("N"))).FullName;
+    var source = Path.Combine(work, "payload.bin");
+    try
+    {
+        Console.WriteLine($"creating {megabytes} MB of random data...");
+        using (var file = File.Create(source))
+        {
+            var block = new byte[1024 * 1024];
+            var random = new Random(5);
+            for (var i = 0; i < megabytes; i++) { random.NextBytes(block); file.Write(block); }
+        }
+        string sourceHash;
+        using (var file = File.OpenRead(source)) sourceHash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file));
+
+        using var csv = new StreamWriter(Path.Combine(dir, "loopback.csv"));
+        csv.WriteLine("megabytes,connections,chunk_kib,seconds,mb_per_s,pool_waits,intact");
+        Console.WriteLine($"\n  {"connections",12}{"chunk KiB",11}{"seconds",9}{"MB/s",9}{"intact",8}");
+        foreach (var chunkKib in new[] { 256, 1024 })
+        foreach (var connections in new[] { 1, 2, 4, 8 })
+        {
+            var options = new PhoneFusion.Transfer.Files.TransferOptions { ChunkSize = chunkKib * 1024 };
+            var pool = new PhoneFusion.Transfer.Memory.BufferPool(options.StageCapacity * 2 + connections + 2, options.ChunkSize);
+            var destination = Path.Combine(work, $"out-{chunkKib}-{connections}");
+
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var send = new Stream[connections];
+            var receive = new Stream[connections];
+            for (var i = 0; i < connections; i++)
+            {
+                var client = new System.Net.Sockets.TcpClient { NoDelay = true };
+                var connecting = client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+                var accepted = await listener.AcceptTcpClientAsync();
+                await connecting;
+                send[i] = client.GetStream();
+                receive[i] = accepted.GetStream();
+            }
+            listener.Stop();
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var receiving = PhoneFusion.Transfer.Files.FileReceiver.ReceiveAsync(receive, destination, _ => true, options);
+            await PhoneFusion.Transfer.Files.FileSender.SendAsync(send, [new PhoneFusion.Transfer.Files.OutgoingFile(source)], options, pool);
+            var received = await receiving;
+            var seconds = watch.Elapsed.TotalSeconds;
+            foreach (var stream in send.Concat(receive)) stream.Dispose();
+
+            string arrivedHash;
+            using (var file = File.OpenRead(received.Files[0].Path)) arrivedHash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file));
+            var intact = arrivedHash == sourceHash;
+            Console.WriteLine($"  {connections,12}{chunkKib,11}{seconds,9:0.00}{megabytes / seconds,9:0.0}{(intact ? "yes" : "NO"),8}");
+            csv.WriteLine($"{megabytes},{connections},{chunkKib},{seconds:0.###},{megabytes / seconds:0.#},{pool.Waits},{intact}");
+            Directory.Delete(destination, recursive: true);
+        }
+        Console.WriteLine($"\nCSV written to {dir}");
+    }
+    finally { Directory.Delete(work, recursive: true); }
 }
 
 static string OutputDirectory(string experiment)

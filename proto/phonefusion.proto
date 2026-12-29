@@ -128,6 +128,7 @@ message FileEntry {
   string mime_type = 4;
   uint32 chunk_size = 5;
   int32 priority = 6;        // used by the transfer scheduler's priority policy
+  uint64 modified_at_ms = 7; // with size, lets a receiver tell that a partly received file has changed
 }
 message FileOffer {
   uint64 transfer_id = 1;

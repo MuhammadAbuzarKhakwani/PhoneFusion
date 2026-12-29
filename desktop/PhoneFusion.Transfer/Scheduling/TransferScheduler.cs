@@ -22,12 +22,27 @@ public sealed class JobState
     internal double LastServedTime;
     private readonly int _chunkSize;
 
-    internal JobState(TransferJob job, int chunkSize)
+    private readonly IReadOnlyList<bool>? _alreadyDone;
+
+    internal JobState(TransferJob job, int chunkSize, IReadOnlyList<bool>? alreadyDone = null)
     {
         Job = job;
         _chunkSize = chunkSize;
         ChunkCount = (int)Math.Max(1, (job.SizeBytes + chunkSize - 1) / chunkSize);
         LastServedTime = job.Arrival;
+        if (alreadyDone is not null && alreadyDone.Count == ChunkCount)
+        {
+            // A resumed transfer: chunks the receiver already holds are never dispatched.
+            _alreadyDone = alreadyDone;
+            CompletedChunks = alreadyDone.Count(done => done);
+            SkipDone();
+            if (IsDone) { FirstDispatch = job.Arrival; Completion = job.Arrival; }
+        }
+    }
+
+    internal void SkipDone()
+    {
+        while (_alreadyDone is not null && NextChunk < ChunkCount && _alreadyDone[NextChunk]) NextChunk++;
     }
 
     public bool HasUndispatched => NextChunk < ChunkCount;
@@ -76,9 +91,10 @@ public sealed class TransferScheduler
     public IReadOnlyList<JobState> Jobs { get { lock (_lock) return _jobs.ToArray(); } }
     public bool AllDone { get { lock (_lock) return _jobs.All(j => j.IsDone); } }
 
-    public JobState Submit(TransferJob job)
+    /// <param name="alreadyDone">For a resumed transfer: one flag per chunk the receiver already holds.</param>
+    public JobState Submit(TransferJob job, IReadOnlyList<bool>? alreadyDone = null)
     {
-        var state = new JobState(job, _chunkSize);
+        var state = new JobState(job, _chunkSize, alreadyDone);
         lock (_lock) _jobs.Add(state);
         return state;
     }
@@ -102,6 +118,7 @@ public sealed class TransferScheduler
             }
 
             var index = job.NextChunk++;
+            job.SkipDone();
             _running[worker] = (job, quantum - 1);
             job.FirstDispatch ??= now;
             if (job.InFlight++ == 0) job.ActiveSince = now;
