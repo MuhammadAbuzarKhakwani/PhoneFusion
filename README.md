@@ -23,6 +23,8 @@ press **Ctrl+Alt+P** or click the tray icon to open the phone.
 | `desktop/PhoneFusion.Core` | Session supervisor (OS1): job object, child processes, restart policy, private ADB server, engine launch |
 | `desktop/PhoneFusion.Protocol` | PhoneFusion Protocol: framing, control connection with handshake and heartbeats |
 | `proto/` | Protocol schema shared by the Windows and Android sides |
+| `desktop/PhoneFusion.Transfer` | OS core for transfers: bounded buffers (OS4), buffer pool (OS5), scheduler with four policies (OS3), read-hash-send pipeline |
+| `desktop/PhoneFusion.Experiments` | Experiment runner: `e10` (scheduling policies), `race` (race condition with and without the guard) |
 | `desktop/PhoneFusion.App` | Tray host, hotkey, status window |
 | `desktop/PhoneFusion.Tests` | Unit tests and a real-engine integration test |
 | `engine/` | Pinned scrcpy release, unmodified (Apache 2.0), fetched by script |

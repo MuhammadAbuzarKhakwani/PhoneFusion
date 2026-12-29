@@ -14,6 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\PhoneFusion.Core\PhoneFusion.Core.csproj" />
     <ProjectReference Include="..\PhoneFusion.Protocol\PhoneFusion.Protocol.csproj" />
+    <ProjectReference Include="..\PhoneFusion.Transfer\PhoneFusion.Transfer.csproj" />
   </ItemGroup>
 
 </Project>

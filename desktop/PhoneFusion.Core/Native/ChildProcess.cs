@@ -39,11 +39,19 @@ public sealed class ChildProcess : IDisposable
     {
         _process = process;
         Id = id;
-        _pump = Task.Run(() => PumpOutput(outputRead, onLine));
-        _exit = Task.Run(async () =>
+        // Both of these block for the life of the child, so each gets a dedicated thread. Parking them
+        // on the shared thread pool would starve timers and network callbacks (heartbeats among them).
+        _pump = Task.Factory.StartNew(() => PumpOutput(outputRead, onLine), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        var exitCode = Task.Factory.StartNew(() =>
         {
             Win32.WaitForSingleObject(process, Win32.INFINITE);
             Win32.GetExitCodeProcess(process, out var code);
+            return code;
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        _exit = Task.Run(async () =>
+        {
+            var code = await exitCode.ConfigureAwait(false);
             // Normally the pipe ends with the process. If a descendant still holds it open, do not let
             // that delay the exit report: two seconds is enough to drain what the process itself wrote.
             await Task.WhenAny(_pump, Task.Delay(2000)).ConfigureAwait(false);
