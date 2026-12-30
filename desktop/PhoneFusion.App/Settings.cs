@@ -25,7 +25,7 @@ public sealed class Settings
     /// <summary>Close the laptop microphone while the caller speaks, so they do not hear themselves. Off for headphones.</summary>
     public bool CallEchoGate { get; set; } = true;
     /// <summary>Switch the phone's own microphone off while the laptop handles a call.</summary>
-    public bool CallMutePhoneMicrophone { get; set; }
+    public bool CallMutePhoneMicrophone { get; set; } = true;
     /// <summary>Draw a ring under the pointer the instant a click lands on the phone window.</summary>
     public bool InstantTouchFeedback { get; set; } = true;
     /// <summary>Over Wi-Fi, send a smaller, lighter picture than the chosen quality asks for.</summary>

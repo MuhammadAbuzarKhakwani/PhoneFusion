@@ -43,13 +43,15 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
     /// <summary>Close the microphone while the caller is speaking. Switch off when using headphones.</summary>
     public bool EchoGate { get; set; } = true;
     /// <summary>How far above the line's own noise the caller must be before the microphone is closed (16-bit scale).</summary>
-    public int GateLevel { get; set; } = 250;
+    public int GateLevel { get; set; } = 90;
+    /// <summary>How long the microphone stays closed after the caller's last sound, in milliseconds.</summary>
+    public int HoldMs { get; set; } = 650;
     /// <summary>
     /// Switch the phone's own microphone off for the call, so the far end hears the user once (through the
-    /// laptop) and not the room a second time through the phone. Off by default until it is confirmed on
-    /// a phone that this does not also silence the laptop's sound going into the call.
+    /// laptop) and not the room a second time through the phone. Confirmed in a real call on the
+    /// test phone: with it off, the laptop's voice still reached the far end clearly.
     /// </summary>
-    public bool MutePhoneMicrophone { get; set; }
+    public bool MutePhoneMicrophone { get; set; } = true;
     /// <summary>Strength at which the caller is played on the laptop (1 = as delivered by the phone).</summary>
     public double PlaybackGain { get; set; } = 0.55;
 
@@ -205,7 +207,11 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
         // The quietest level heard recently is taken as the line's own noise; speech is well above it.
         var level = Math.Sqrt(sum / count);
         _floor = level < _floor ? level : Math.Min(_floor * 1.01 + 1, 20000); // drops at once, creeps up slowly
-        if (level > _floor * 2.5 + GateLevel) Volatile.Write(ref _closedUntil, Environment.TickCount64 + 250);
+        // The microphone must stay closed until the caller's words have left the speakers and died away
+        // in the room: about 100 ms waiting to be played, the sound card's own delay, and the room. With
+        // a hold of 250 ms the microphone reopened while the words were still coming out (measured in a
+        // real call: closed only 11-38% of the time while the caller spoke, and the caller heard an echo).
+        if (level > _floor * 2 + GateLevel) Volatile.Write(ref _closedUntil, Environment.TickCount64 + HoldMs);
     }
 
     /// <summary>Every five seconds of a call, one line of figures about the sound in both directions.</summary>

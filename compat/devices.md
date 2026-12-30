@@ -222,3 +222,11 @@ steps as a call and returned by the phone.
 - Measured in real calls before the fix: sound arrived at 100% of real time with gaps under 65 ms, so the link was never the fault.
 - Both test phones were in one room in those calls, which adds an acoustic loop of its own; that part of the bad sound was the test set-up.
 Not yet heard by anyone after the fix. Phone-microphone-off option: built, not yet confirmed to leave the laptop's voice in the call.
+
+## Call audio after the fix, heard in a real call, 2026-12-31 (116 s; the user with both phones)
+
+- Caller on the laptop: clear. No clipping, playback delay held at about 100 ms, no dry runs.
+- Laptop microphone at the far end: clear, with the phone's own microphone switched off. So that option does not
+  silence the laptop's voice on this phone; it is now the default.
+- Echo: still heard. The microphone was closed only 11-38% of the time while the far end spoke (a 250 ms hold).
+  Hold raised to 650 ms and the trigger lowered; not yet heard.
