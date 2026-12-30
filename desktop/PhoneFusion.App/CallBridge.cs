@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Text;
+using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using PhoneFusion.Core.Supervision;
 
@@ -33,7 +34,9 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
     private readonly CancellationTokenSource _stop = new();
     private readonly object _gate = new();
     private SupervisedProcess? _agent;
-    private WaveInEvent? _microphone;
+    private Thread? _microphoneThread;
+    private volatile bool _capturing;
+    private bool _windowsEchoCancelling;
     private WaveOutEvent? _speaker;
     private BufferedWaveProvider? _incoming;
     private long _closedUntil;      // the microphone stays closed until this tick (echo gate)
@@ -45,7 +48,7 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
     /// <summary>How far above the line's own noise the caller must be before the microphone is closed (16-bit scale).</summary>
     public int GateLevel { get; set; } = 90;
     /// <summary>How long the microphone stays closed after the caller's last sound, in milliseconds.</summary>
-    public int HoldMs { get; set; } = 650;
+    public int HoldMs { get; set; } = 450;
     /// <summary>
     /// Switch the phone's own microphone off for the call, so the far end hears the user once (through the
     /// laptop) and not the room a second time through the phone. Confirmed in a real call on the
@@ -113,7 +116,7 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
             try
             {
                 _incoming = new BufferedWaveProvider(Voice, TimeSpan.FromMilliseconds(1000)) { DiscardOnBufferOverflow = true };
-                _speaker = new WaveOutEvent { BufferMilliseconds = 40, NumberOfBuffers = 3 };
+                _speaker = new WaveOutEvent { BufferMilliseconds = 30, NumberOfBuffers = 3 };
                 _speaker.Init(_incoming);
                 _primed = false; _carry = -1; _underruns = 0; _skips = 0; _floor = 20000;
                 _lastPieceAt = 0; _windowStart = 0; _windowBytes = 0; _windowClipped = 0; _windowSum = 0; _worstGap = 0; _micSum = 0; _micBytes = 0; _micGated = 0;
@@ -132,9 +135,9 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
                         catch (FormatException) { /* a line of text that is not sound */ }
                     });
 
-                _microphone = new WaveInEvent { WaveFormat = Voice, BufferMilliseconds = 20 };
-                _microphone.DataAvailable += OnMicrophone;
-                _microphone.StartRecording();
+                _capturing = true;
+                _microphoneThread = new Thread(CaptureMicrophone) { IsBackground = true, Name = "call-microphone", Priority = ThreadPriority.AboveNormal };
+                _microphoneThread.Start();
                 log("call connected: using the laptop's microphone and speakers" + (MutePhoneMicrophone ? ", phone's own microphone off" : "") + (EchoGate ? " (microphone closes while the caller speaks)" : ""));
             }
             catch (Exception e)
@@ -195,7 +198,7 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
             _skips++;
         }
         Report();
-        if (!_primed && incoming.BufferedDuration.TotalMilliseconds >= 200) { _primed = true; try { _speaker?.Play(); } catch (Exception) { } }
+        if (!_primed && incoming.BufferedDuration.TotalMilliseconds >= 100) { _primed = true; try { _speaker?.Play(); } catch (Exception) { } }
         else if (_primed && incoming.BufferedDuration.TotalMilliseconds < 5) { _primed = false; _underruns++; try { _speaker?.Pause(); } catch (Exception) { } }
         if (!EchoGate) return;
         double sum = 0;
@@ -230,10 +233,87 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
         Interlocked.Exchange(ref _micBytes, 0); Interlocked.Exchange(ref _micGated, 0);
     }
 
-    private void OnMicrophone(object? sender, WaveInEventArgs e)
+    /// <summary>
+    /// Reads the microphone as a "communications" stream. That category is what tells Windows this is a
+    /// call: on Windows 11 it switches on the system's own echo cancellation and noise suppression for
+    /// the stream (with what is playing on the speakers as the reference), which is the proper cure for
+    /// the caller hearing themselves. The simple closing of the microphone while the caller speaks is
+    /// kept as a second line, because how well the system's cancellation works depends on the sound driver.
+    ///
+    /// The sound card delivers its own format (usually 48 kHz, two channels, floating point); it is
+    /// brought to 16 kHz mono here and sent on in 20 ms pieces.
+    /// </summary>
+    private void CaptureMicrophone()
+    {
+        try
+        {
+            using var devices = new MMDeviceEnumerator();
+            using var device = devices.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+            using var client = device.CreateAudioClient();
+            try { client.SetClientProperties(AudioStreamCategory.Communications); } catch (Exception e) { log($"call microphone: communications mode not available ({e.Message})"); }
+            var format = client.MixFormat;
+            client.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.None, 1_000_000, 0, format, Guid.Empty); // 100 ms of room
+            try
+            {
+                using var cancellation = client.TryGetAcousticEchoCancellationControl();
+                if (cancellation is not null) { cancellation.UseDefaultReferenceEndpoint(); _windowsEchoCancelling = true; }
+            }
+            catch (Exception) { /* older Windows: no such control */ }
+            log($"call microphone: {device.FriendlyName}, {format.SampleRate} Hz, {format.Channels} channel(s), {format.BitsPerSample}-bit; Windows echo cancellation control: {(_windowsEchoCancelling ? "yes" : "not offered")}");
+
+            var capture = client.AudioCaptureClient;
+            var channels = format.Channels;
+            var bytesPerSample = format.BitsPerSample / 8;
+            var isFloat = format.BitsPerSample == 32;
+            var step = (double)Rate / format.SampleRate; // output samples per input frame
+            double position = 0, sum = 0;
+            var count = 0;
+            var frame = new byte[Rate / 50 * 2];
+            var filled = 0;
+            var raw = new byte[format.SampleRate * channels * bytesPerSample / 5];
+            client.Start();
+            while (_capturing)
+            {
+                Thread.Sleep(5);
+                while (_capturing && capture.GetNextPacketSize() > 0)
+                {
+                    var pointer = capture.GetBuffer(out var frames, out var flags);
+                    var bytes = frames * channels * bytesPerSample;
+                    if (bytes > raw.Length) raw = new byte[bytes];
+                    if ((flags & AudioClientBufferFlags.Silent) != 0) Array.Clear(raw, 0, bytes);
+                    else System.Runtime.InteropServices.Marshal.Copy(pointer, raw, 0, bytes);
+                    capture.ReleaseBuffer(frames);
+                    for (var i = 0; i < frames; i++)
+                    {
+                        // One value for the frame: the channels averaged.
+                        double value = 0;
+                        for (var c = 0; c < channels; c++)
+                        {
+                            var at = (i * channels + c) * bytesPerSample;
+                            value += isFloat ? BitConverter.ToSingle(raw, at) : BitConverter.ToInt16(raw, at) / 32768.0;
+                        }
+                        // Averaging the frames that fall into one 16 kHz sample also removes the pitches too high for it.
+                        sum += value / channels; count++;
+                        position += step;
+                        if (position < 1) continue;
+                        position -= 1;
+                        var sample = (short)Math.Clamp(sum / count * 32767, short.MinValue, short.MaxValue);
+                        sum = 0; count = 0;
+                        frame[filled++] = (byte)sample; frame[filled++] = (byte)(sample >> 8);
+                        if (filled == frame.Length) { SendMicrophone(frame, filled); filled = 0; }
+                    }
+                }
+            }
+            client.Stop();
+        }
+        catch (Exception e) { log($"call microphone stopped: {e.Message}"); }
+    }
+
+    private void SendMicrophone(byte[] buffer, int length)
     {
         var input = _agent?.Input;
-        if (input is null || e.BytesRecorded == 0) return;
+        if (input is null || length == 0) return;
+        var e = (BytesRecorded: length, Buffer: buffer);
         var frame = e.Buffer.AsSpan(0, e.BytesRecorded);
         double micSum = 0;
         for (var i = 0; i + 1 < frame.Length; i += 2) { var s = (short)(frame[i] | frame[i + 1] << 8); micSum += (double)s * s; }
@@ -266,9 +346,10 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
 
     private void Release()
     {
-        try { _microphone?.StopRecording(); _microphone?.Dispose(); } catch (Exception) { }
+        _capturing = false;
+        _microphoneThread = null;
         try { _speaker?.Stop(); _speaker?.Dispose(); } catch (Exception) { }
-        _microphone = null; _speaker = null; _incoming = null;
+        _speaker = null; _incoming = null;
         var agent = _agent;
         _agent = null;
         if (agent is not null) _ = supervisor.CloseWindowAsync(agent);

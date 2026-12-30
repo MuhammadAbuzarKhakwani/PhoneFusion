@@ -249,7 +249,7 @@ object CallAudio {
         val track = AudioTrack.Builder()
             .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(outFormat).setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(OUT_RATE * 2 * 300 / 1000).build() // 300 ms: room for sound that arrives unevenly
+            .setBufferSizeInBytes(OUT_RATE * 2 * 160 / 1000).build() // 160 ms: room for uneven arrival; more only adds delay (300 was felt as lag)
         val telephony = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
         track.setPreferredDevice(telephony)
         track.setVolume(1f)
