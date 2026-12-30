@@ -57,7 +57,9 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
     public Func<bool> Ready { get; set; } = () => true;
     private int _carry = -1;        // a lone byte left over when a piece of sound ended mid-sample
     private bool _primed;           // playback starts once a little sound has gathered, to ride out uneven arrival
-    private long _underruns;
+    private long _underruns, _skips;
+    private long _lastPieceAt, _worstGap, _windowBytes, _windowClipped, _windowStart, _micBytes, _micGated;
+    private double _windowSum, _micSum;
     private double _floor = 20000;  // the line's own noise level, learnt during the call
 
     public void Start() => _ = Task.Run(WatchAsync);
@@ -102,10 +104,11 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
             _startedAt = Environment.TickCount64;
             try
             {
-                _incoming = new BufferedWaveProvider(Voice, TimeSpan.FromMilliseconds(600)) { DiscardOnBufferOverflow = true };
+                _incoming = new BufferedWaveProvider(Voice, TimeSpan.FromMilliseconds(1000)) { DiscardOnBufferOverflow = true };
                 _speaker = new WaveOutEvent { BufferMilliseconds = 40, NumberOfBuffers = 3 };
                 _speaker.Init(_incoming);
-                _primed = false; _carry = -1; _underruns = 0; _floor = 20000;
+                _primed = false; _carry = -1; _underruns = 0; _skips = 0; _floor = 20000;
+                _lastPieceAt = 0; _windowStart = 0; _windowBytes = 0; _windowClipped = 0; _windowSum = 0; _worstGap = 0; _micSum = 0; _micBytes = 0; _micGated = 0;
 
                 _agent = supervisor.StartDuplex("call", device,
                     $"CLASSPATH={PhoneFusion.Core.Engine.PhonePackages.AgentOnPhone} app_process / com.phonefusion.agent.Main call",
@@ -137,6 +140,18 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
         length += raw.Length;
         if ((length & 1) == 1) _carry = whole[--length];
         var span = whole.AsSpan(0, length);
+        // Measurements for the log (figures only; no sound is kept): how evenly the caller's voice
+        // arrives, how much of it there is, and how much of it is at the limit of the scale.
+        var now = Environment.TickCount64;
+        if (_lastPieceAt != 0) _worstGap = Math.Max(_worstGap, now - _lastPieceAt);
+        _lastPieceAt = now;
+        _windowBytes += length;
+        for (var i = 0; i + 1 < length; i += 2)
+        {
+            var s = (short)(whole[i] | whole[i + 1] << 8);
+            if (s > 32000 || s < -32000) _windowClipped++;
+            _windowSum += (double)s * s;
+        }
         // The phone hands the caller over very loud: 263 samples in 14 s were at the limit of the scale
         // in a test capture, which is heard as crackling. Played back at a little over half strength.
         for (var i = 0; i + 1 < length; i += 2)
@@ -149,7 +164,20 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
         incoming.AddSamples(whole, 0, length);
         Interlocked.Add(ref _fromCall, length);
         // Play once 120 ms has gathered; if the store runs dry, gather again instead of stuttering.
-        if (!_primed && incoming.BufferedDuration.TotalMilliseconds >= 120) { _primed = true; try { _speaker?.Play(); } catch (Exception) { } }
+        // The store must stay small. Measured in a real call: it sat at 580 ms of its 600 for the whole
+        // call (a burst at the start filled it and, with sound arriving exactly as fast as it is played,
+        // it never emptied). That is over half a second of delay, and every further piece pushed older
+        // sound out, which clicks. When it holds more than 300 ms, the oldest is skipped down to 150 ms:
+        // one small jump instead of a standing delay.
+        if (incoming.BufferedDuration.TotalMilliseconds > 300)
+        {
+            var skip = (int)((incoming.BufferedDuration.TotalMilliseconds - 150) * Rate * 2 / 1000) & ~1;
+            var scrap = new byte[skip];
+            incoming.Read(scrap, 0, skip);
+            _skips++;
+        }
+        Report();
+        if (!_primed && incoming.BufferedDuration.TotalMilliseconds >= 200) { _primed = true; try { _speaker?.Play(); } catch (Exception) { } }
         else if (_primed && incoming.BufferedDuration.TotalMilliseconds < 5) { _primed = false; _underruns++; try { _speaker?.Pause(); } catch (Exception) { } }
         if (!EchoGate) return;
         double sum = 0;
@@ -164,15 +192,36 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
         if (level > _floor * 2.5 + GateLevel) Volatile.Write(ref _closedUntil, Environment.TickCount64 + 250);
     }
 
+    /// <summary>Every five seconds of a call, one line of figures about the sound in both directions.</summary>
+    private void Report()
+    {
+        var now = Environment.TickCount64;
+        if (_windowStart == 0) { _windowStart = now; return; }
+        var ms = now - _windowStart;
+        if (ms < 5000) return;
+        var samples = Math.Max(1, _windowBytes / 2);
+        var micSamples = Math.Max(1, Interlocked.Read(ref _micBytes) / 2);
+        log($"call sound, last {ms / 1000.0:0.0} s: from caller {_windowBytes * 1000.0 / ms / (Rate * 2):P0} of real time, worst gap {_worstGap} ms, " +
+            $"loudness {Math.Sqrt(_windowSum / samples):0}, at the limit {_windowClipped * 100.0 / samples:0.00}%, line noise {_floor:0}, store {_incoming?.BufferedDuration.TotalMilliseconds:0} ms, {_underruns} dry runs, {_skips} catch-ups; " +
+            $"microphone {Interlocked.Read(ref _micBytes) * 1000.0 / ms / (Rate * 2):P0} of real time, loudness {Math.Sqrt(_micSum / micSamples):0}, closed {Interlocked.Read(ref _micGated) * 100.0 / Math.Max(1, Interlocked.Read(ref _micBytes)):0}%");
+        _windowStart = now; _windowBytes = 0; _windowClipped = 0; _windowSum = 0; _worstGap = 0; _micSum = 0;
+        Interlocked.Exchange(ref _micBytes, 0); Interlocked.Exchange(ref _micGated, 0);
+    }
+
     private void OnMicrophone(object? sender, WaveInEventArgs e)
     {
         var input = _agent?.Input;
         if (input is null || e.BytesRecorded == 0) return;
         var frame = e.Buffer.AsSpan(0, e.BytesRecorded);
+        double micSum = 0;
+        for (var i = 0; i + 1 < frame.Length; i += 2) { var s = (short)(frame[i] | frame[i + 1] << 8); micSum += (double)s * s; }
+        _micSum += micSum;
+        Interlocked.Add(ref _micBytes, e.BytesRecorded);
         if (EchoGate && Environment.TickCount64 < Volatile.Read(ref _closedUntil))
         {
             frame.Clear(); // silence keeps the stream's timing; only the content is withheld
             Interlocked.Add(ref _gated, e.BytesRecorded);
+            Interlocked.Add(ref _micGated, e.BytesRecorded);
         }
         // Text, one line per 20 ms: the debugging tool reads its input as text on Windows and would take
         // the byte 0x1A in raw sound as the end of input (measured: a tone was cut off after 11 bytes).

@@ -189,7 +189,7 @@ object CallAudio {
         val track = AudioTrack.Builder()
             .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(outFormat).setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(AudioTrack.getMinBufferSize(OUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT) * 2).build()
+            .setBufferSizeInBytes(OUT_RATE * 2 * 300 / 1000).build() // 300 ms: room for sound that arrives unevenly
         val telephony = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
         track.setPreferredDevice(telephony)
         track.setVolume(1f)
@@ -221,19 +221,37 @@ object CallAudio {
             } catch (e: Throwable) { say("into-call side stopped: ${describe(e)}") }
         }.apply { isDaemon = true; start() }
 
-        val out = System.out
-        val buffer = ByteArray(RATE / 50 * 2)
-        var faults = 0
-        try {
+        // Reading the caller's voice must never wait for the network. If it did, a stall on Wi-Fi of a
+        // tenth of a second would overflow the recorder's small store and sound would be lost, which is
+        // heard as crackling. So one thread only reads, into a queue that can hold two seconds, and
+        // another sends. If the queue is ever full the oldest sound is dropped, so delay cannot build up.
+        val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(100)
+        var dropped = 0
+        val reader = Thread {
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) } catch (_: Throwable) { }
+            var faults = 0
             while (up.isAlive) {
-                val n = record.read(buffer, 0, buffer.size)
+                val piece = ByteArray(RATE / 50 * 2)
+                val n = record.read(piece, 0, piece.size)
                 if (n < 0) { if (faults++ > 50) break; Thread.sleep(100); continue } // the call has probably ended
                 if (n == 0) { Thread.sleep(5); continue }
                 faults = 0
-                out.write(buffer, 0, n)
-                out.flush()
+                val whole = if (n == piece.size) piece else piece.copyOf(n)
+                while (!queue.offer(whole)) { queue.poll(); dropped++ }
+            }
+            queue.offer(ByteArray(0)) // the end
+        }.apply { isDaemon = true; start() }
+
+        val out = System.out
+        try {
+            while (true) {
+                val piece = queue.poll(2, java.util.concurrent.TimeUnit.SECONDS) ?: if (reader.isAlive) continue else break
+                if (piece.isEmpty()) break
+                out.write(piece, 0, piece.size)
+                if (queue.isEmpty()) out.flush()
                 if (out.checkError()) break
             }
+            say("from-call side ended, $dropped pieces dropped")
         } finally {
             try { record.stop(); record.release() } catch (_: Throwable) { }
             try { track.stop(); track.release() } catch (_: Throwable) { }
