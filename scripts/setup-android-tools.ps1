@@ -63,10 +63,15 @@ $needed = @("platforms;$Platform", "build-tools;$BuildTools", 'platform-tools') 
 if ($needed) {
     if (-not $AcceptLicenses) { throw "SDK packages are missing ($($needed -join ', ')). Re-run with -AcceptLicenses to accept the Android SDK licence terms and install them." }
     Write-Host "installing $($needed -join ', ')"
-    $yes = ('y' + [Environment]::NewLine) * 40
-    $yes | & $sdkmanager --sdk_root=$sdk --licenses | Out-Null
-    $yes | & $sdkmanager --sdk_root=$sdk @needed | Select-Object -Last 3
-    if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed (exit $LASTEXITCODE)" }
+    # sdkmanager reads its answers from standard input; a file redirected through cmd is the form it
+    # accepts reliably (a PowerShell pipeline was silently ignored and nothing was installed).
+    $yes = Join-Path $cache 'yes.txt'
+    Set-Content $yes (('y' + "`r`n") * 60) -Encoding ascii
+    cmd /c "`"$sdkmanager`" --sdk_root=`"$sdk`" --licenses < `"$yes`"" | Out-Null
+    $packages = ($needed | ForEach-Object { "`"$_`"" }) -join ' '
+    cmd /c "`"$sdkmanager`" --sdk_root=`"$sdk`" $packages < `"$yes`"" | Select-Object -Last 3
+    $missing = $needed | Where-Object { -not (Test-Path (Join-Path $sdk ($_ -replace ';', '\'))) }
+    if ($missing) { throw "SDK packages were not installed: $($missing -join ', ')" }
 }
 
 # --- Gradle wrapper ---
