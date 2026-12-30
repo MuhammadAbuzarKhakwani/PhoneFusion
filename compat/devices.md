@@ -157,3 +157,16 @@ keep-warm on: max 100 ms and 92 ms; medians the same (76-84 ms). Suggestive, not
 
 Instant click ring: drawn by the laptop on the first screen refresh after the request and gone in about
 270 ms (captured frame by frame). Triggered through the test hook; not yet seen with a real click.
+
+## Up and down swipes after the glide was removed, 2026-12-30
+
+Reported by the user: swiping up (app drawer) and down (notifications) on the home screen stopped working.
+Cause, from the log of their own swipes: gentle strokes moved the virtual finger only 4-8% of the screen.
+The glide that used to carry such strokes is now ignored, and the scaling was too low for slow movement.
+Scaling changed to 1.0 of the screen per 1000 units below 3.5 units/ms, 6% of the excess above it.
+
+Replay on the home screen over Wi-Fi, 14 strokes, 14 as expected: up (gentle, drag, light, strong) opens the
+app drawer; down (same four) opens the notifications; sideways gentle stays on the page; sideways light and
+strong move exactly one page each, including two strong flicks in a row. One stroke per command, 14 of 14.
+Also fixed: a single late finger event could end a stroke early, and the remainder turned a second page.
+Not tested: the user's own fingers with this scaling.

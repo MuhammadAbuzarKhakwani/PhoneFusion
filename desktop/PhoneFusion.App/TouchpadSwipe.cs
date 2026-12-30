@@ -44,8 +44,11 @@ public sealed class TouchpadSwipe : IDisposable
     private const double FlickSpeed = 5;      // touchpad units per ms: at or above this, Windows will glide
     // The driver exaggerates fast movement (a flick reports 30-50 units per ms, a careful scroll 2-5).
     // Above the knee only a fifth of the extra speed is kept, so a flick is a brisk fling, not a wild one.
-    private const double KneeSpeed = 8;
-    private const double AboveKnee = 0.2;
+    // Gentle movement is passed on in full, so a slow, short swipe still carries the finger far enough
+    // to pull down the notifications or open the app drawer (at first it moved only 4-8% of the screen
+    // and nothing happened, because the glide that used to carry it is now ignored).
+    private const double KneeSpeed = 3.5;
+    private const double AboveKnee = 0.06;
     // The finger stays inside the screen. Android keeps the edges for its own gestures: a finger resting
     // at the bottom edge opened the assistant, and one starting there opened recent apps.
     private const double Edge = 0.10;
@@ -99,10 +102,10 @@ public sealed class TouchpadSwipe : IDisposable
     /// <summary>
     /// How far the virtual finger travels, as a fraction of the phone's screen, per 1000 units of touchpad
     /// movement (after fast movement has been toned down). A fraction of the screen, not window pixels, so
-    /// resizing the window changes nothing. At 0.3 a careful scroll moves about one screen per second and
-    /// a flick carries the finger a fifth of the screen before it lifts.
+    /// resizing the window changes nothing. At 0.8 slow movement scrolls about as far as the same movement
+    /// scrolls a web page on the laptop, and a flick carries the finger a quarter of the screen before it lifts.
     /// </summary>
-    public double Sensitivity { get; set; } = 0.3;
+    public double Sensitivity { get; set; } = 1.0;
 
     /// <summary>Gestures completed, for the log.</summary>
     public int Gestures { get; private set; }
@@ -206,7 +209,7 @@ public sealed class TouchpadSwipe : IDisposable
             var size = Math.Abs(wheel.Delta);
             var bigger = size > _glideLevel * 1.5 + 20;
             var fingers = wheel.Horizontal != _horizontal ? size >= 30
-                        : Math.Sign(wheel.Delta) != _sign ? size >= 12
+                        : Math.Sign(wheel.Delta) != _sign ? size >= 30
                         : gap < ContactGapMs && bigger;
             if (!fingers) { if (wheel.Horizontal == _horizontal) _glideLevel = size; _held = wheel; return; }
             if (wheel.Horizontal == _horizontal && Math.Sign(wheel.Delta) != _sign && _glideLevel < double.MaxValue)
@@ -247,7 +250,9 @@ public sealed class TouchpadSwipe : IDisposable
             // is the glide. After slow movement the event is kept back: a second late one settles it.
             if (wheel.Horizontal == _horizontal && gap >= ContactGapMs + 2 && Math.Sign(wheel.Delta) == _sign)
             {
-                if (RecentSpeed() >= FlickSpeed || _late is not null) { _late = null; Lift(glide: true); _held = wheel; }
+                // One late event proves nothing: a busy laptop can deliver a finger event late. (A single
+                // late event once ended a stroke early, and the rest of it then turned a second page.)
+                if (_late is not null) { _late = null; Lift(glide: true); _held = wheel; }
                 else _late = wheel;
             }
             else if (wheel.Horizontal == _horizontal)
@@ -419,6 +424,12 @@ public sealed class TouchpadSwipe : IDisposable
         (78, 71), (94, 67), (111, 49), (127, 42), (143, 32), (158, 21), (175, 14), (192, 11), (208, 4),
     ];
 
+    // A gentle, short swipe as the user makes them (recorded): little movement, hardly any glide after it.
+    private static readonly (int Ms, int Delta)[] GentleSwipe =
+    [
+        (0, 158), (7, 103), (14, 14), (21, 14), (29, 10), (36, 11), (43, 3), (50, 8), (57, 7), (64, 3), (71, 4),
+    ];
+
     // A slower drag that ended gently, and the glide Windows added after it all the same.
     private static readonly (int Ms, int Delta)[] SlowDrag =
     [
@@ -444,6 +455,7 @@ public sealed class TouchpadSwipe : IDisposable
             "strong" => StrongFlick,
             "light" => LightFlick,
             "drag" => SlowDrag,
+            "gentle" => GentleSwipe,
             _ => [.. Enumerable.Range(0, Math.Max(2, durationMs / 7)).Select(i => (i * 7, Math.Max(1, total / Math.Max(2, durationMs / 7))))],
         };
         var clock = Stopwatch.StartNew();

@@ -15,7 +15,7 @@ public sealed class Settings
     /// The drag is injected on the phone; nothing on the laptop's own pointer is moved.
     public bool TouchpadSwipes { get; set; } = true;
     /// <summary>Fraction of the phone's screen the virtual finger travels per 1000 units of touchpad movement.</summary>
-    public double SwipeSensitivity { get; set; } = 0.3;
+    public double SwipeGain { get; set; } = 1.0;
 
     /// <summary>Connect to the phone over Wi-Fi once it has been set up over the cable.</summary>
     public bool Wireless { get; set; } = true;

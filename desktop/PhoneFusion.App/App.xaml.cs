@@ -220,7 +220,7 @@ public partial class App : System.Windows.Application, ITrayActions
         // Two-finger touchpad movement becomes a real finger drag, injected on the phone (see TouchpadSwipe).
         _swipe = new TouchpadSwipe(() => _touch?.Ready == true ? _touch.Screen : null, (action, x, y, ms) => _touch?.Send(action, x, y, ms))
         {
-            Sensitivity = _settings.SwipeSensitivity,
+            Sensitivity = _settings.SwipeGain,
             Trace = line => _log?.Write("swipe", line),
         };
         // Wheel movement over the phone window that is NOT converted (notched steps) is recorded too, so
