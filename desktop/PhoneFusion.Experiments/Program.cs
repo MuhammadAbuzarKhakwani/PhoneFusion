@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using PhoneFusion.Transfer.Scheduling;
 using PhoneFusion.Transfer.Sync;
 
@@ -17,6 +17,7 @@ switch (args.FirstOrDefault())
     case "e11": RunE11(); break;
     case "deadlock": RunDeadlock(); break;
     case "agent": await PhoneChecks.AgentAsync(args[1], int.Parse(args[2]), args[3], args.Length > 4 ? int.Parse(args[4]) : 4); break;
+    case "call": await CallProbe.RunAsync(args[1], int.Parse(args[2]), args[3], args.Length > 4 ? int.Parse(args[4]) : 20, args.Length > 5 ? int.Parse(args[5]) : 300, args.Length > 6 ? args[6] : "/data/local/tmp/pf-agent.apk"); break;
     case "link": await PhoneChecks.LinkAsync(int.Parse(args[1])); break;
     case "swipe": SwipeProbe.Run(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 500, args.Length > 4 ? int.Parse(args[4]) : 350); break;
     case "latency":LatencyProbe.Run(args[1], args.Length > 2 ? int.Parse(args[2]) : 25, args.Length > 3 ? args[3] : args[1]); break;

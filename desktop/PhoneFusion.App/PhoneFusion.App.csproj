@@ -18,4 +18,8 @@
     <ProjectReference Include="..\PhoneFusion.Transfer\PhoneFusion.Transfer.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="3.4.0" />
+  </ItemGroup>
+
 </Project>

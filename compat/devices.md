@@ -195,3 +195,17 @@ Asked of the phone by the agent running as the debugging user (Android 15, API 3
   that is, refused for not being in a call, not for lack of permission.
 Not tested: anything during a real call. Whether sound actually flows both ways is unknown until then.
 Windows' own hands-free API was refused to an ordinary program (access denied by system); that route is not used.
+
+## Call audio through the laptop: tests during real SIM calls, 2026-12-31
+
+- Caller to laptop (the system's call-downlink recorder, 16 kHz): works. 33.5 s and 30.2 s captured in two runs,
+  loudness per second 1000-11000 on a 16-bit scale in the first.
+- Laptop to caller, six ways tried in one call, each marked by its own beep pattern; the person at the far end
+  reported hearing groups of 5 and 6 only:
+  1-4. the system's own call-uplink player at 16, 48 and 8 kHz, with and without incall_music_enabled: accepted, not heard;
+  5-6. an ordinary player at 48 kHz with its preferred device set to the telephony output (voice and media usage): heard.
+  (incall_music_enabled had been switched on from way 2 onwards; whether 5-6 need it was not separated.)
+- Raw sound cannot be piped into "adb shell" on Windows: input stopped after 11 bytes, at the first 0x1A. Sent as Base64 lines.
+- First run of the built feature: bridge started on a connected call; the phone-side program died once (exit 134, while the
+  agent file was being replaced at start-up) and was restarted by the supervisor; a player into the call was then active.
+  Not yet confirmed by ear with the built feature: speech in either direction, echo, delay.

@@ -20,6 +20,10 @@ public sealed class Settings
     /// <summary>Connect to the phone over Wi-Fi once it has been set up over the cable.</summary>
     public bool Wireless { get; set; } = true;
     /// <summary>Where the phone was last reached over Wi-Fi, and which phone that is.</summary>
+    /// <summary>During a SIM call, use the laptop's microphone and speakers.</summary>
+    public bool CallsThroughLaptop { get; set; } = true;
+    /// <summary>Close the laptop microphone while the caller speaks, so they do not hear themselves. Off for headphones.</summary>
+    public bool CallEchoGate { get; set; } = true;
     /// <summary>Draw a ring under the pointer the instant a click lands on the phone window.</summary>
     public bool InstantTouchFeedback { get; set; } = true;
     /// <summary>Over Wi-Fi, send a smaller, lighter picture than the chosen quality asks for.</summary>

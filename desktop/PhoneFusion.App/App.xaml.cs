@@ -30,6 +30,7 @@ public partial class App : System.Windows.Application, ITrayActions
     private CompanionLink? _link;
     private DashboardWindow? _dashboard;
     private TouchRipple? _ripple;
+    private CallBridge? _calls;
     private long _nextSwipeWake, _nextLockCheck;
     private WirelessLink? _wireless;
     private string? _activeSerial; // the connection the phone-side pieces are running over
@@ -105,6 +106,12 @@ public partial class App : System.Windows.Application, ITrayActions
                 _stats = new PhoneStats(_supervisor, packages);
                 _touch = new PhoneTouch(_supervisor, packages);
                 _touch.Log += Log;
+                if (_settings.CallsThroughLaptop)
+                {
+                    _calls = new CallBridge(_supervisor, () => _activeSerial, Log) { EchoGate = _settings.CallEchoGate };
+                    _calls.Ringing += () => { Log("the phone is ringing"); _tray?.Notify("Incoming call. Answer it in the phone window; the laptop's microphone and speakers take over."); };
+                    _calls.Start();
+                }
                 _stats.Sample += sample => Dispatcher.BeginInvoke(() => _dashboard?.Show(sample));
                 using var identity = PhoneFusion.Core.Security.DeviceIdentity.LoadOrCreate(
                     System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion"));

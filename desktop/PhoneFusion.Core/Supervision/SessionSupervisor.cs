@@ -132,6 +132,29 @@ public sealed class SessionSupervisor : IAsyncDisposable
         return child;
     }
 
+    /// <summary>
+    /// Runs a program on the phone with raw bytes coming back and a pipe for sending to it (call audio:
+    /// sound in both directions). Supervised like every other child.
+    /// </summary>
+    public SupervisedProcess StartDuplex(string name, string serial, string shellCommand, Action<ReadOnlyMemory<byte>> onBytes)
+    {
+        var child = new SupervisedProcess(name,
+            () => new ProcessSpec(_paths.Adb, ["-s", serial, "shell", shellCommand]) { Environment = Adb.Environment, StdinPipe = true },
+            _job, ExitHandling.AlwaysRestart, new RestartPolicy { MaxFailures = 20 })
+        {
+            BinaryOutput = onBytes,
+            ReadyGate = async token =>
+            {
+                while (!Devices.Any(d => d.Serial == serial && d.State == DeviceState.Device))
+                    await Task.Delay(250, token).ConfigureAwait(false);
+            },
+        };
+        child.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
+        lock (_gate) _engines.Add(child);
+        child.Start();
+        return child;
+    }
+
     /// <summary>Closes one window on purpose (for example to reopen it with different settings).</summary>
     public async Task CloseWindowAsync(SupervisedProcess engine)
     {
