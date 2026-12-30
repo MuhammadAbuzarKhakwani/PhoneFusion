@@ -6,6 +6,7 @@
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
@@ -16,7 +17,17 @@
                        TextTrimming="CharacterEllipsis"/>
         </DockPanel>
 
-        <ListBox x:Name="LogList" Grid.Row="1" FontFamily="Consolas" FontSize="12"
+        <!-- Start-up checks: what stands in the way of a working session and what to do about it.
+             Hidden when nothing does. Filled by SetupChecks through SetSetupNotes. -->
+        <Border x:Name="SetupPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,12" Padding="12,10"
+                BorderThickness="1" BorderBrush="#C9A227" Background="#FFF8E1" CornerRadius="4">
+            <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                <TextBlock x:Name="SetupText" TextWrapping="Wrap" FontSize="13" Foreground="#1F1F1F"
+                           AutomationProperties.Name="Setup checks"/>
+            </ScrollViewer>
+        </Border>
+
+        <ListBox x:Name="LogList" Grid.Row="2" FontFamily="Consolas" FontSize="12"
                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
                  AutomationProperties.Name="Supervisor log"/>
     </Grid>

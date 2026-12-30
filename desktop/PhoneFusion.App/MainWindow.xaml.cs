@@ -21,6 +21,13 @@ public partial class MainWindow : Window
         LogList.ScrollIntoView(LogList.Items[^1]);
     });
 
+    /// <summary>Shows what the start-up checks found, or hides the panel when given nothing.</summary>
+    public void SetSetupNotes(string? text) => Dispatcher.BeginInvoke(() =>
+    {
+        SetupText.Text = text ?? "";
+        SetupPanel.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    });
+
     private void OnOpenPhone(object sender, RoutedEventArgs e) => OpenPhoneRequested?.Invoke();
 
     protected override void OnClosing(CancelEventArgs e)

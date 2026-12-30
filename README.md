@@ -16,6 +16,22 @@ dotnet run --project desktop\PhoneFusion.App
 PhoneFusion starts in the notification area. With a phone plugged in and USB debugging allowed,
 press **Ctrl+Alt+P** or click the tray icon to open the phone.
 
+## Package for another computer
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 -Version 0.1.0
+```
+
+Writes `dist\PhoneFusion-<version>-win-x64\` and the same as a zip: the app with its own .NET runtime, the engine,
+the two Android packages (taken from `android\*\build\outputs`; the script does not run Gradle), licences, a
+"Read me first" for the person receiving it, and per-user install and uninstall scripts. Nothing has to be
+installed on the target computer. The script builds in `dist\_build`, so it can run while a development copy is
+in use, refuses to zip if it finds the developer's phone serial, addresses or account names in any file, and
+starts the packaged app once with `--preflight` to confirm it finds its own engine and phone packages.
+
+`PhoneFusion.exe --preflight[=file]` writes the start-up checks to a text file and exits. It takes no one-copy
+lock and starts no ADB. What is tested and what is only expected to work: `docs/COMPATIBILITY.md`.
+
 ## Layout
 
 | Folder | Contents |
@@ -32,6 +48,7 @@ press **Ctrl+Alt+P** or click the tray icon to open the phone.
 | `android/agent` | Statistics agent (OS2), run as the shell user with app_process |
 | `android/app` | PhoneFusion Companion: foreground service and control server |
 | `compat/` | Test devices and what was observed on each |
+| `packaging/` | What goes into the release package beside the program: the end user's read-me, starters, install scripts, licence texts |
 | `experiments/` | Raw results (CSV) and tuning scripts |
 
 ## Third-party software

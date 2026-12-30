@@ -19,3 +19,6 @@ experiments/**/tmp/
 
 # Alternate build folders used while an old copy of the app is still locked
 desktop/**/run*/
+
+# Release packages and their separate build folders, made by scripts/package.ps1
+dist/

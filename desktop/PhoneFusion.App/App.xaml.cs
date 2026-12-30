@@ -18,6 +18,7 @@ public partial class App : System.Windows.Application, ITrayActions
     private GlobalHotkey? _hotkey;
     private MainWindow? _status;
     private LogFile? _log;
+    private SetupChecks? _setup;
     private Settings _settings = new();
     private SupervisedProcess? _mirror, _camera;
     private PhoneFusion.Core.Security.PinVault? _vault;
@@ -47,6 +48,9 @@ public partial class App : System.Windows.Application, ITrayActions
         // Layout preview of the dashboard and concepts windows: starts no supervisor, no ADB and no hooks,
         // and does not take the one-copy lock, so it can run beside a working PhoneFusion (see OsPreview).
         if (OsPreview.Requested(e.Args)) { OsPreview.Run(this, e.Args); return; }
+        // "--preflight": write the start-up checks to a text file and exit. Like the preview it takes no lock
+        // and starts no ADB, so a packaged copy can be checked beside a working PhoneFusion (see SetupChecks).
+        if (SetupChecks.ReportRequested(e.Args)) { Shutdown(SetupChecks.WriteReport(e.Args)); return; }
 
         // One copy per user. If the previous copy died without releasing the lock (seen once: a process
         // left half-exited), Windows reports the lock as abandoned and this copy takes over instead of
@@ -62,6 +66,9 @@ public partial class App : System.Windows.Application, ITrayActions
         _status.OpenPhoneRequested += OpenPhone;
         _log = new LogFile();
         _status.AddLog("supervisor", $"log file: {_log.Path}");
+        // What stands in the way on this computer is shown above the log, each with what to do about it.
+        _setup = new SetupChecks(_status, Log, () => _settings.WirelessAddress is not null);
+        _setup.CheckComputer();
 
         var paths = EnginePaths.Find(AppContext.BaseDirectory);
         if (paths is null)
@@ -199,6 +206,7 @@ public partial class App : System.Windows.Application, ITrayActions
                     });
                 };
             }
+            _setup.Watch(_supervisor); // the same for the phone: not allowed yet, no driver, debugging off
             _supervisor.Start();
         }
 

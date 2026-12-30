@@ -1,0 +1,206 @@
+PhoneFusion: software from other authors in this package
+==========================================================
+
+PhoneFusion ships the programs and libraries listed below. None of them has been
+modified. Each stays under its own licence; the full texts are in this folder or
+further down in this file. Copyright lines are given as the authors publish them;
+where a year range is not repeated here, the upstream licence file has it.
+
+The folder engine\win64 is the Windows release of scrcpy 5.2, exactly as its
+authors published it (checked against their SHA-256 list when it was downloaded).
+PhoneFusion starts scrcpy and adb as separate programs and talks to them through
+their command lines; it does not link to them.
+
+
+1. In engine\win64 (the scrcpy 5.2 release for 64-bit Windows)
+--------------------------------------------------------------
+
+scrcpy 5.2 (scrcpy.exe, scrcpy-server, scrcpy.png, disconnected.png, the small
+start scripts)
+    Copyright (C) 2018 Genymobile; Copyright (C) 2018-2026 Romain Vimont
+    Apache License 2.0: scrcpy-LICENSE.txt (also engine\win64\LICENSE.txt)
+    https://github.com/Genymobile/scrcpy
+
+Android Debug Bridge (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll), from the
+Android SDK Platform-Tools, as included in the scrcpy release
+    Copyright (C) The Android Open Source Project
+    Apache License 2.0, with the notices of the components built into it:
+    android-platform-tools-NOTICE.txt
+    That notice file is the one Google ships with Platform-Tools 37.0.3. The adb
+    in the scrcpy release reports a slightly later build (37.0.4), for which no
+    separate notice file was at hand when this package was made.
+    https://developer.android.com/tools/releases/platform-tools
+    Source: https://android.googlesource.com/platform/packages/modules/adb
+
+FFmpeg (avcodec-63.dll, avformat-63.dll, avutil-61.dll, swresample-7.dll)
+    Copyright (C) the FFmpeg developers
+    GNU Lesser General Public License, version 2.1 or later: LGPL-2.1.txt
+    This build reports "LGPL version 2.1 or later" and was configured by the
+    scrcpy authors without any GPL or non-free part.
+    The libraries are separate DLL files. You may replace them with your own
+    build of the same FFmpeg version.
+    Source: https://ffmpeg.org/download.html ; the exact version and build
+    script are in the scrcpy source, folder app/deps (ffmpeg.sh).
+
+dav1d, the AV1 decoder built into the FFmpeg libraries above
+    Copyright (C) VideoLAN and dav1d authors. All rights reserved.
+    BSD 2-Clause licence (text below)
+    https://code.videolan.org/videolan/dav1d
+
+zlib, built into the FFmpeg libraries above
+    Copyright (C) Jean-loup Gailly and Mark Adler
+    zlib licence (text below)
+    https://zlib.net
+
+SDL 3 (SDL3.dll)
+    Copyright (C) Sam Lantinga <slouken@libsdl.org>
+    zlib licence (text below)
+    https://libsdl.org
+
+libusb 1.0.30 (libusb-1.0.dll)
+    Copyright (C) the libusb authors (see the AUTHORS file of the project)
+    GNU Lesser General Public License, version 2.1 or later: LGPL-2.1.txt
+    A separate DLL file; you may replace it with your own build.
+    Source: https://github.com/libusb/libusb
+
+
+2. In app (the PhoneFusion program)
+-----------------------------------
+
+.NET 10 runtime, Windows Desktop runtime (WPF, Windows Forms) and the Windows
+SDK projection for .NET
+    Copyright (c) .NET Foundation and Contributors; Copyright (c) Microsoft
+    Corporation
+    MIT licence: dotnet-LICENSE.txt. Notices of the components inside the
+    runtime: dotnet-ThirdPartyNotices.txt
+    https://github.com/dotnet
+
+NAudio 3.4.0 (NAudio*.dll)
+    Copyright (c) Mark Heath and contributors
+    MIT licence (text below)
+    https://github.com/naudio/NAudio
+
+Google.Protobuf 3.37.1 (Google.Protobuf.dll)
+    Copyright 2008 Google Inc. All rights reserved.
+    BSD 3-Clause licence (text below)
+    https://github.com/protocolbuffers/protobuf
+
+
+3. In phone (the two Android packages)
+--------------------------------------
+
+Kotlin standard library
+    Copyright JetBrains s.r.o. and Kotlin Programming Language
+    contributors
+    Apache License 2.0 (same text as scrcpy-LICENSE.txt)
+    https://github.com/JetBrains/kotlin
+
+Protocol Buffers for Java, lite runtime 4.37.1
+    Copyright 2008 Google Inc. All rights reserved.
+    BSD 3-Clause licence (text below)
+    https://github.com/protocolbuffers/protobuf
+
+
+Licence texts
+=============
+
+zlib licence (SDL 3, zlib)
+--------------------------
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+
+BSD 2-Clause licence (dav1d)
+----------------------------
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+BSD 3-Clause licence (Google.Protobuf, Protocol Buffers for Java)
+-----------------------------------------------------------------
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Code generated by the Protocol Buffer compiler is owned by the owner
+of the input file used when generating it.  This code is not
+standalone and requires a support library to be linked with it.  This
+support library is itself covered by the above license.
+
+
+MIT licence (NAudio)
+--------------------
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

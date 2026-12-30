@@ -1,0 +1,216 @@
+PhoneFusion: read me first
+==========================
+
+PhoneFusion shows your Android phone in a window on a Windows computer. You use
+the phone with the mouse, the keyboard and the touchpad, hear its sound on the
+computer, and after the first time you no longer need the cable.
+
+This is a university Operating Systems project, not a finished product. It has
+been run on one phone and one laptop. Compatibility.txt says exactly what was
+tested and what is only expected to work. Please read section 7 before you rely
+on it.
+
+
+1. What you need
+----------------
+
+- A computer with 64-bit Windows 10 (version 2004 or later) or Windows 11.
+  Nothing has to be installed first: everything is in this folder.
+- An Android phone. Android 13 or later for every feature. Android 8 to 12 work
+  with fewer features (Compatibility.txt has the list).
+- A USB cable that carries data. Many cables sold with chargers, lamps or
+  earphones only charge. If the computer makes no sound when you plug the phone
+  in, try another cable.
+
+
+2. Start it
+-----------
+
+1. If this is still a zip file: right-click it, choose Extract All, and open
+   the extracted folder. PhoneFusion does not work from inside the zip.
+2. Double-click one of these:
+   - "Install PhoneFusion": copies the folder to your own user account and adds
+     PhoneFusion to the Start menu. Needs no administrator password.
+   - "Start PhoneFusion": runs it from this folder without installing anything.
+3. Windows may say "Windows protected your PC". PhoneFusion is not signed by a
+   software company, so Windows does not know it. Click "More info", then
+   "Run anyway". Do this only if you got the zip from someone you trust.
+
+PhoneFusion opens a small status window and puts an icon in the notification
+area (bottom right, possibly behind the small arrow). The status window tells
+you what is still missing. Follow what it says; the next section is the same
+steps in full.
+
+
+3. Prepare the phone (once per phone)
+-------------------------------------
+
+PhoneFusion reaches the phone through "USB debugging", a switch that Android
+hides until you ask for it. There is no way around this step.
+
+1. On the phone open Settings, About phone, and tap "Build number" seven times,
+   until the phone says you are a developer. It may ask for your PIN.
+2. Open Settings, System, Developer options, and switch on "USB debugging".
+3. Plug the phone into the computer and unlock it. The phone asks "Allow USB
+   debugging?". Tick "Always allow from this computer" and tap Allow.
+
+Where the common makes differ:
+- Samsung: the number to tap is under About phone, Software information.
+  Developer options appear at the very bottom of Settings. If the USB debugging
+  switch is grey, first switch off Auto Blocker (Settings, Security and privacy).
+- Xiaomi, Redmi, POCO: tap "OS version" (or "MIUI version") instead. Developer
+  options are under Additional settings. Also switch on "USB debugging
+  (Security settings)" and "Install via USB", then restart the phone. The phone
+  may ask for a Xiaomi account and a SIM card for these.
+- OPPO, realme, OnePlus: the number is under About device, Version. Developer
+  options are under System settings (or Additional settings). Also switch on
+  "Disable permission monitoring".
+- vivo, iQOO: tap "Software version" under About phone. Developer options are
+  under System (or More settings).
+- Huawei, Honor: Developer options are under System and updates. Also switch on
+  "Allow ADB debugging in charge only mode".
+- Pixel, Motorola, Nokia, Sony and most others: as in steps 1 to 3.
+
+The steps for makes other than Motorola come from the makers' own instructions.
+We could not try them ourselves.
+
+What happens the first time the phone is allowed:
+- PhoneFusion installs a small app on the phone, "PhoneFusion Companion". It
+  tells the computer whether the phone is awake and locked. It shows a
+  notification while it runs.
+- PhoneFusion copies one helper file to the phone's temporary folder. It runs
+  only while PhoneFusion is using it.
+- PhoneFusion switches the phone to accept the connection over Wi-Fi too (see
+  section 5).
+
+
+4. Use it
+---------
+
+- Press Ctrl+Alt+P, or click the PhoneFusion icon in the notification area: the
+  phone appears in a window. While the window is open the phone's own screen
+  is switched off to save its battery; the phone keeps working.
+- Click, type and scroll in the window as you would touch the phone.
+  Two-finger movement on the touchpad is a finger swipe.
+- Right-click the icon for the rest: sound on the laptop or the phone, picture
+  quality, the phone's camera in a window, the dashboard, fingerprint unlock,
+  "Start with Windows", and Exit.
+- Closing the status window does not stop PhoneFusion. Use Exit in the icon's
+  menu.
+
+Fingerprint unlock (optional, off until you set it up): you type the phone's
+PIN once, it is stored encrypted on this computer and released only by Windows
+Hello (fingerprint, face or Windows PIN). PhoneFusion then types it on the
+phone for you. "Turn off and forget PIN" erases it.
+
+Calls through the laptop (experimental, on by default): during a call on the
+phone's SIM, the laptop's microphone and speakers take over. This works on few
+phones and was not yet clear in both directions on the one phone it was tried
+on. To switch it off, exit PhoneFusion, open
+%LOCALAPPDATA%\PhoneFusion\settings.json in Notepad, change
+"CallsThroughLaptop": true to false, and save.
+
+
+5. Without the cable
+--------------------
+
+After the first connection by cable, PhoneFusion asks the phone to accept the
+same connection over Wi-Fi and moves to it by itself. Unplug the cable and
+carry on. It finds the phone again when both are on the same Wi-Fi network, or
+when the computer has joined the phone's own hotspot.
+
+Two things to know:
+- After the phone restarts, plug the cable in once. Android forgets the Wi-Fi
+  setting on every restart.
+- Until the phone restarts, any device on the same Wi-Fi network that the phone
+  has allowed before can connect to it the same way, and what is sent over
+  Wi-Fi this way is not encrypted. Use it on your home network or the phone's
+  own hotspot, not on public or shared Wi-Fi. To keep PhoneFusion on the cable
+  only: exit it, open %LOCALAPPDATA%\PhoneFusion\settings.json in Notepad,
+  change "Wireless": true to false, save, and restart the phone.
+
+How smooth it feels over Wi-Fi depends on the network. The phone's own hotspot
+gave steadier results in our tests than a busy home router.
+
+
+6. If it does not work
+----------------------
+
+Look at the status window first (right-click the icon, "Status and log"). It
+names what is wrong and what to do. The most common cases:
+
+- "No phone found": the cable only charges, or USB debugging is off.
+- "has not yet allowed this computer": unlock the phone and tap Allow.
+- "has no driver for it": install the phone maker's USB driver, or let Windows
+  Update install its optional driver updates, then plug the phone in again.
+- The phone shows but does not react to clicks (Xiaomi, OPPO and relatives):
+  the extra switches in section 3.
+- A black window on the lock screen or in banking and streaming apps: Android
+  hides those screens from every screen-mirroring program on purpose.
+- Another program that talks to phones (Android Studio, another mirroring
+  tool) can hold the phone. Close it and plug the phone in again.
+- Files went missing from this folder: some antivirus programs remove tools
+  that control phones. Look in the antivirus quarantine and allow this folder.
+
+"Check this computer" (in this folder) writes a short report of what
+PhoneFusion found on the computer and opens it. It works without a phone.
+
+The log is in %LOCALAPPDATA%\PhoneFusion\logs (paste that into the File
+Explorer address bar). If you ask someone for help, send that day's file. It
+contains the phone's model, serial number and network address, and nothing
+from the phone's screen.
+
+
+7. What to expect
+-----------------
+
+- Tested: one Motorola phone with Android 15 and one Windows 11 laptop.
+- Expected to work but not tried: other makes with Android 8 or later, Windows
+  10. Makers change Android, so some phones will need the extra steps above
+  and some features will be missing on some phones.
+- There is a short delay between your action and the picture, a little under a
+  tenth of a second on our test phone, by cable and on a good Wi-Fi link. Most
+  of it is the phone encoding its screen; we found no setting that removes it.
+- It does not work with iPhones.
+
+Compatibility.txt has the full list.
+
+
+8. Your data
+------------
+
+PhoneFusion sends nothing to the internet and has no account. It talks only to
+your phone. On the computer it keeps its settings, its log, an identity for
+this computer and, if you set up fingerprint unlock, the encrypted PIN, all in
+%LOCALAPPDATA%\PhoneFusion.
+
+USB debugging gives a computer you have allowed full control of the phone. Only
+allow computers you trust, and switch USB debugging off again when you stop
+using PhoneFusion.
+
+
+9. Remove it
+------------
+
+1. If you used fingerprint unlock: right-click the icon, Fingerprint unlock,
+   "Turn off and forget PIN".
+2. Right-click the icon, Exit PhoneFusion.
+3. Installed: double-click "Uninstall PhoneFusion" (in the installed folder,
+   %LOCALAPPDATA%\Programs\PhoneFusion). Not installed: delete this folder, and
+   delete %LOCALAPPDATA%\PhoneFusion for the settings and logs.
+4. On the phone: uninstall "PhoneFusion Companion" like any app. In Developer
+   options tap "Revoke USB debugging authorisations" and switch USB debugging
+   off. Restart the phone (this also closes the Wi-Fi connection of section 5).
+   One small helper file (about 1.5 MB) stays in the phone's temporary folder.
+   It does nothing by itself.
+
+Nothing is installed for other users of the computer, nothing needs an
+administrator, and no drivers or services are added.
+
+
+10. Other people's software
+---------------------------
+
+The picture and sound come from scrcpy by Genymobile and Romain Vimont (Apache
+License 2.0), shipped unchanged together with Android's ADB, FFmpeg, SDL and
+libusb. The folder "licenses" lists every included component and its licence.

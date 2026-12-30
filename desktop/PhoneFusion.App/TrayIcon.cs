@@ -71,6 +71,19 @@ public sealed class TrayIcon : IDisposable
         unlock.DropDownItems.Add("Turn off and forget PIN", null, (_, _) => actions.TurnOffFingerprintUnlock());
         menu.Items.Add(unlock);
 
+        // Start with Windows: off unless ticked. The tick is read back from Windows after every click, so
+        // it always shows what will happen at the next sign-in (see Autostart).
+        var autostart = new PhoneFusion.Core.Setup.Autostart();
+        var program = Environment.ProcessPath ?? "";
+        var startup = new ToolStripMenuItem("Start with Windows") { Checked = autostart.IsEnabledFor(program), Enabled = program.Length > 0 };
+        startup.Click += (_, _) =>
+        {
+            try { if (autostart.IsEnabledFor(program)) autostart.Disable(); else autostart.Enable(program); }
+            catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException) { /* the tick below shows it did not change */ }
+            startup.Checked = autostart.IsEnabledFor(program);
+        };
+        menu.Items.Add(startup);
+
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Status and log", null, (_, _) => actions.ShowStatus());
         menu.Items.Add("Exit PhoneFusion", null, (_, _) => actions.Exit());
