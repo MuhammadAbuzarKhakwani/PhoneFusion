@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace PhoneFusion.Core.Engine;
 
@@ -31,6 +31,12 @@ public sealed partial class WirelessLink(Adb adb)
     public string? Address { get; set; }
     /// <summary>The cable serial number of the phone that <see cref="Address"/> belongs to.</summary>
     public string? PhoneSerial { get; set; }
+    /// <summary>
+    /// Every address the phone has been reached at (home network, its own hotspot, ...). The phone has a
+    /// different address on each network; all of them are tried, so moving between networks needs no cable.
+    /// </summary>
+    public List<string> KnownAddresses { get; set; } = [];
+    private int _turn;
 
     public event Action<string>? Log;
     /// <summary>The address or serial changed and should be saved.</summary>
@@ -62,12 +68,36 @@ public sealed partial class WirelessLink(Adb adb)
             _nextSetup = now + 20_000;
             await SetUpAsync(cable.Serial, wireless is not null).ConfigureAwait(false);
         }
-        else if (cable is null && Address is not null && now >= _nextConnect)
+        else if (cable is null && PhoneSerial is not null && now >= _nextConnect)
         {
-            _nextConnect = now + 5_000;
+            _nextConnect = now + 3_000;
             // A stale entry (the phone went away without saying so) blocks a new connection.
-            if (wireless is not null) await adb.RunAsync(TimeSpan.FromSeconds(4), "disconnect", Address).ConfigureAwait(false);
-            await adb.RunAsync(TimeSpan.FromSeconds(4), "connect", Address).ConfigureAwait(false);
+            if (wireless is not null && Address is not null) await adb.RunAsync(TimeSpan.FromSeconds(4), "disconnect", Address).ConfigureAwait(false);
+            // One candidate per turn: the last address that worked, the others seen before, and the
+            // laptop's own Wi-Fi gateway. That last one is the phone itself when the laptop has joined
+            // the phone's hotspot, which gives a direct link with no router in between.
+            string?[] candidates = [Address, .. KnownAddresses, HotspotAddress()];
+            var list = candidates.Where(c => c is not null).Distinct().ToList();
+            if (list.Count == 0) return;
+            var candidate = list[_turn++ % list.Count]!;
+            string answer;
+            try { (_, answer) = await adb.RunAsync(TimeSpan.FromSeconds(4), "connect", candidate).ConfigureAwait(false); }
+            catch (TimeoutException) { return; } // nothing at that address on this network: expected, not a problem
+            if (!answer.Contains("connected to", StringComparison.OrdinalIgnoreCase)) return;
+            // Something answered at that address. Make sure it is this phone and not another device.
+            var (_, serial) = await adb.ShellAsync(candidate, "getprop ro.serialno", TimeSpan.FromSeconds(4)).ConfigureAwait(false);
+            if (serial.Trim() != PhoneSerial)
+            {
+                await adb.RunAsync(TimeSpan.FromSeconds(4), "disconnect", candidate).ConfigureAwait(false);
+                return;
+            }
+            if (candidate != Address || !KnownAddresses.Contains(candidate))
+            {
+                Log?.Invoke($"wireless: found the phone at {candidate}" + (candidate == HotspotAddress() ? " (direct link through the phone's hotspot)" : ""));
+                Address = candidate;
+                if (!KnownAddresses.Contains(candidate)) KnownAddresses.Add(candidate);
+                Changed?.Invoke();
+            }
         }
     }
 
@@ -95,13 +125,32 @@ public sealed partial class WirelessLink(Adb adb)
             return;
         }
         _lastProblem = null;
-        if (Address != address || PhoneSerial != cableSerial)
+        if (Address != address || PhoneSerial != cableSerial || !KnownAddresses.Contains(address))
         {
             Address = address;
             PhoneSerial = cableSerial;
+            if (!KnownAddresses.Contains(address)) KnownAddresses.Add(address);
             Changed?.Invoke();
         }
         Log?.Invoke($"wireless: connected to the phone at {address}; the cable is no longer needed");
+    }
+
+    /// <summary>The gateway of the laptop's Wi-Fi connection: the phone, when the laptop is on the phone's hotspot.</summary>
+    private static string? HotspotAddress()
+    {
+        try
+        {
+            foreach (var card in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (card.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211
+                    || card.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                var gateway = card.GetIPProperties().GatewayAddresses
+                    .FirstOrDefault(g => g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+                if (gateway is not null) return $"{gateway.Address}:{Port}";
+            }
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { }
+        return null;
     }
 
     /// <summary>Each distinct problem is reported once, not every few seconds.</summary>

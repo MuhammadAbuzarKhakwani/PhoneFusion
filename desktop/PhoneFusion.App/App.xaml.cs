@@ -83,12 +83,14 @@ public partial class App : System.Windows.Application, ITrayActions
             };
             if (_settings.Wireless)
             {
-                _wireless = new WirelessLink(_supervisor.Adb) { Address = _settings.WirelessAddress, PhoneSerial = _settings.WirelessPhoneSerial };
+                _wireless = new WirelessLink(_supervisor.Adb) { Address = _settings.WirelessAddress, PhoneSerial = _settings.WirelessPhoneSerial, KnownAddresses = [.. _settings.WirelessKnownAddresses] };
+                if (_wireless.Address is { } saved && !_wireless.KnownAddresses.Contains(saved)) _wireless.KnownAddresses.Add(saved);
                 _wireless.Log += Log;
                 _wireless.Changed += () =>
                 {
                     _settings.WirelessAddress = _wireless.Address;
                     _settings.WirelessPhoneSerial = _wireless.PhoneSerial;
+                    _settings.WirelessKnownAddresses = [.. _wireless.KnownAddresses];
                     _settings.Save();
                 };
                 _supervisor.DeviceHook = _wireless.UpdateAsync;
@@ -290,7 +292,14 @@ public partial class App : System.Windows.Application, ITrayActions
         var options = new EngineOptions { Serial = phone.Serial };
         options = QualityPreset.ByName(_settings.Quality).Apply(options);
         options = _settings.Sound.Apply(options);
-        Log($"opening phone: quality {_settings.Quality}, sound on {_settings.Sound}");
+        var lighter = "";
+        if (phone.IsWireless && _settings.LighterOverWifi)
+        {
+            // Over the air, every megabit competes for airtime with the touches going the other way.
+            options = options with { MaxSize = Math.Min(options.MaxSize ?? 1280, 1280), VideoBitRate = "4M" };
+            lighter = ", lightened for Wi-Fi (1280 px, 4 Mbps)";
+        }
+        Log($"opening phone: quality {_settings.Quality}, sound on {_settings.Sound}{lighter}");
         _mirror = _supervisor!.OpenWindow(options);
         // If the phone is locked and fingerprint unlock is set up, offer the Hello prompt straight away.
         if (_vault!.Has(Known(phone.Serial))) _ = UnlockAsync(phone.Serial, askIfNotLocked: false);

@@ -122,3 +122,19 @@ Replay of recorded strokes through the app (no person at the touchpad):
   for an app that is not in the foreground (isFg=false), and the figures did not improve. Removed.
 - Not tested: starting with no cable at all (the cable stayed in during these runs); a phone restart
   (expected: the cable is needed once again); a different network.
+
+## Direct link through the phone's hotspot, measured 2026-12-30 (laptop joined the phone's hotspot; 2.4 GHz channel 11, 97% signal)
+
+| | Through the extender | Direct (hotspot) |
+|---|---|---|
+| Laptop to phone probe: median / p95 / over 50 ms | 4.7 ms / 50 ms / 5-32% | 2.9 ms / 7.8 ms / 2.3% |
+| Command round trip: median / p95 / worst | 5-7 / 12-160 / about 500 ms | 5.5 / 7.9 / 75 ms |
+| Touch to visible change, 8 Mbps 1920 px: median / p95 / worst | 84 / 100 / 277 ms | 84 / 92-100 / 101 ms |
+| Same, lightened for Wi-Fi (4 Mbps, 1280 px) | not measured | 75-76 / 84-100 / 101 ms |
+
+Cable for comparison: 75 / 83 ms.
+
+- App started with no cable: found the phone on its hotspot address in about 6 s: pass.
+- Cable pulled out mid-session on the home network: session continued after about 1 s: pass (seen in the log).
+- Android's forced low-latency and high-performance Wi-Fi commands need root on this phone: refused for the shell user.
+- Not tested: a 5 GHz hotspot; swipes by hand on the direct link; going back to the home network without the cable.

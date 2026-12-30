@@ -20,8 +20,11 @@ public sealed class Settings
     /// <summary>Connect to the phone over Wi-Fi once it has been set up over the cable.</summary>
     public bool Wireless { get; set; } = true;
     /// <summary>Where the phone was last reached over Wi-Fi, and which phone that is.</summary>
+    /// <summary>Over Wi-Fi, send a smaller, lighter picture than the chosen quality asks for.</summary>
+    public bool LighterOverWifi { get; set; } = true;
     public string? WirelessAddress { get; set; }
     public string? WirelessPhoneSerial { get; set; }
+    public List<string> WirelessKnownAddresses { get; set; } = [];
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "settings.json");
