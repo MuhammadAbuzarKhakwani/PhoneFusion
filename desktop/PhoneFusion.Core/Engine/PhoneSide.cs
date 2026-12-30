@@ -1,4 +1,4 @@
-using System.Net.Sockets;
+﻿using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using PhoneFusion.Core.Supervision;
 using PhoneFusion.Protocol;
@@ -92,9 +92,18 @@ public sealed class CompanionLink(Adb adb, PhonePackages packages, Hello localHe
     public event Action<string>? StateChanged;
     public event Action<ReceivedMessage>? MessageReceived;
 
+    private volatile string _serial = "";
+
+    /// <summary>
+    /// Starts the link, or moves it to another connection to the same phone (cable to Wi-Fi or back):
+    /// the current connection is closed and the loop connects again through the new one.
+    /// </summary>
     public void Start(string serial)
     {
-        _loop ??= Task.Run(() => RunAsync(serial));
+        var moved = _serial.Length > 0 && _serial != serial;
+        _serial = serial;
+        _loop ??= Task.Run(RunAsync);
+        if (moved && Connection is { } current) _ = current.DisposeAsync();
     }
 
     private void Set(string state)
@@ -103,12 +112,13 @@ public sealed class CompanionLink(Adb adb, PhonePackages packages, Hello localHe
         StateChanged?.Invoke(state);
     }
 
-    private async Task RunAsync(string serial)
+    private async Task RunAsync()
     {
         var token = _stop.Token;
         var delay = TimeSpan.FromSeconds(1);
         while (!token.IsCancellationRequested)
         {
+            var serial = _serial;
             try
             {
                 await EnsureCompanionAsync(serial).ConfigureAwait(false);

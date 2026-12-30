@@ -107,3 +107,18 @@ Replay of recorded strokes through the app (no person at the touchpad):
   slow drag; not reproduced, cause unknown.
 - Settings list: light and strong flicks fling, slow drag follows, no assistant, no notification shade.
 - Not tested: a person's fingers on the touchpad with this version; short-video feeds.
+
+## Wireless, measured 2026-12-30 (moto g stylus 2025; laptop and phone on the same 2.4 GHz 802.11n extender)
+
+- Setup over the cable once ("adb tcpip 5555" + connect), then the session moves to Wi-Fi by itself: pass.
+  Mirror, sound, touch injector, control link and fingerprint unlock (saved PIN found under the cable serial) all ran over Wi-Fi.
+- Restart of the app with the phone already listening: connects without restarting the cable connection: pass.
+- Command round trip over Wi-Fi: median 5-7 ms; p95 12-160 ms and worst about 0.5 s, varying run to run.
+- Injected touch to visible change over Wi-Fi: median 84 ms, p95 100 ms, worst 277 ms (n=30). Cable: 75 / 83.
+- Home-screen flicks over Wi-Fi: one page per flick, 6 of 6, even when the touch points arrived in a bunch
+  up to 0.4 s late (they carry the laptop's timing).
+- The spikes are in the network: laptop to router alone showed worst 595 ms, 6 of 299 probes over 50 ms, 1 lost.
+- A Wi-Fi "low latency" lock held by the companion's service was tried: Android reports it as not in force
+  for an app that is not in the foreground (isFg=false), and the figures did not improve. Removed.
+- Not tested: starting with no cable at all (the cable stayed in during these runs); a phone restart
+  (expected: the cable is needed once again); a different network.

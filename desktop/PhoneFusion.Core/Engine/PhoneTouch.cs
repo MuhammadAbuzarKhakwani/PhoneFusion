@@ -46,6 +46,14 @@ public sealed class PhoneTouch(SessionSupervisor supervisor, PhonePackages packa
         _process.StateChanged += (_, state) => { if (state != SupervisedState.Running) Screen = null; };
     }
 
+    /// <summary>Stops the injector, for example before starting it again over a different connection.</summary>
+    public async Task StopAsync()
+    {
+        Screen = null;
+        var process = Interlocked.Exchange(ref _process, null);
+        if (process is not null) await supervisor.CloseWindowAsync(process).ConfigureAwait(false);
+    }
+
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<long>> _pings = new();
     private int _nextPing;
     private long _downAt;

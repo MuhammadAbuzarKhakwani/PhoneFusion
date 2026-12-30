@@ -17,6 +17,12 @@ public sealed class Settings
     /// <summary>Fraction of the phone's screen the virtual finger travels per 1000 units of touchpad movement.</summary>
     public double SwipeSensitivity { get; set; } = 0.3;
 
+    /// <summary>Connect to the phone over Wi-Fi once it has been set up over the cable.</summary>
+    public bool Wireless { get; set; } = true;
+    /// <summary>Where the phone was last reached over Wi-Fi, and which phone that is.</summary>
+    public string? WirelessAddress { get; set; }
+    public string? WirelessPhoneSerial { get; set; }
+
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "settings.json");
 

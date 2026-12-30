@@ -1,4 +1,4 @@
-using PhoneFusion.Core.Engine;
+﻿using PhoneFusion.Core.Engine;
 using PhoneFusion.Core.Native;
 
 namespace PhoneFusion.Core.Supervision;
@@ -24,6 +24,12 @@ public sealed class SessionSupervisor : IAsyncDisposable
     /// <summary>Source name and one line of text, from the supervisor or any child's output pipe.</summary>
     public event Action<string, string>? Log;
     public event Action<IReadOnlyList<AdbDevice>>? DevicesChanged;
+
+    /// <summary>
+    /// Sees every fresh device list before anyone else and returns the list to publish. Used by the
+    /// wireless link to connect over Wi-Fi and to show one entry per phone.
+    /// </summary>
+    public Func<IReadOnlyList<AdbDevice>, Task<IReadOnlyList<AdbDevice>>>? DeviceHook { get; set; }
 
     public SessionSupervisor(EnginePaths paths)
     {
@@ -171,6 +177,7 @@ public sealed class SessionSupervisor : IAsyncDisposable
             try
             {
                 var devices = await Adb.ListDevicesAsync().ConfigureAwait(false);
+                if (DeviceHook is { } hook) devices = await hook(devices).ConfigureAwait(false);
                 bool changed;
                 lock (_gate)
                 {

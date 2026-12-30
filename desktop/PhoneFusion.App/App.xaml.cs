@@ -29,7 +29,12 @@ public partial class App : System.Windows.Application, ITrayActions
     private PhoneStats? _stats;
     private CompanionLink? _link;
     private DashboardWindow? _dashboard;
-    private int _linkStarted;
+    private WirelessLink? _wireless;
+    private string? _activeSerial; // the connection the phone-side pieces are running over
+    private readonly SemaphoreSlim _moving = new(1, 1);
+
+    /// <summary>The name the phone is known by however it is connected (for the saved PIN).</summary>
+    private string Known(string serial) => _wireless?.StableName(serial) ?? serial;
     private long _nextClickCheck;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -76,6 +81,18 @@ public partial class App : System.Windows.Application, ITrayActions
                 _status.AddLog(source, line);
                 _log.Write(source, line);
             };
+            if (_settings.Wireless)
+            {
+                _wireless = new WirelessLink(_supervisor.Adb) { Address = _settings.WirelessAddress, PhoneSerial = _settings.WirelessPhoneSerial };
+                _wireless.Log += Log;
+                _wireless.Changed += () =>
+                {
+                    _settings.WirelessAddress = _wireless.Address;
+                    _settings.WirelessPhoneSerial = _wireless.PhoneSerial;
+                    _settings.Save();
+                };
+                _supervisor.DeviceHook = _wireless.UpdateAsync;
+            }
             _supervisor.DevicesChanged += devices => _status.SetDeviceStatus(Describe(devices));
 
             // The phone-side pieces: the companion app's control link and the statistics agent.
@@ -100,13 +117,32 @@ public partial class App : System.Windows.Application, ITrayActions
                 };
                 _supervisor.DevicesChanged += devices =>
                 {
-                    if (devices.FirstOrDefault(d => d.State == DeviceState.Device) is { } ready && Interlocked.Exchange(ref _linkStarted, 1) == 0)
+                    // The phone-side pieces run over one connection. When that changes (first start, cable
+                    // to Wi-Fi, Wi-Fi lost with the cable in), they are moved to the new one.
+                    if (devices.FirstOrDefault(d => d.State == DeviceState.Device) is { } ready && ready.Serial != _activeSerial)
                     {
-                        _link.Start(ready.Serial);
                         _ = Task.Run(async () =>
                         {
+                            await _moving.WaitAsync();
                             try
                             {
+                                if (ready.Serial == _activeSerial) return;
+                                var previous = _activeSerial;
+                                _activeSerial = ready.Serial;
+                                if (previous is not null) Log($"moving the session from {previous} to {ready.Serial}");
+                                _link.Start(ready.Serial);
+                                await _touch.StopAsync();
+                                if (previous is not null)
+                                {
+                                    if (_stats.Running) { await _stats.StopAsync(); await _stats.StartAsync(ready.Serial); }
+                                    await Dispatcher.InvokeAsync(async () =>
+                                    {
+                                        if (!IsOpen(_mirror)) return;
+                                        await _supervisor.CloseWindowAsync(_mirror!);
+                                        _mirror = null;
+                                        OpenPhone();
+                                    }).Task.Unwrap();
+                                }
                                 _touch.Verbose = e.Args.Contains("--test-hooks");
                                 await _touch.StartAsync(ready.Serial);
                                 // Time the command path to the phone, so swipe lag can be attributed.
@@ -117,6 +153,7 @@ public partial class App : System.Windows.Application, ITrayActions
                                 if (times.Count > 0) Log($"touch command path: median {times[times.Count / 2]:0.0} ms, worst {times[^1]:0.0} ms over {times.Count} round trips");
                             }
                             catch (Exception error) { Log($"touch injector could not start: {error.Message}"); }
+                            finally { _moving.Release(); }
                         });
                     }
                 };
@@ -187,6 +224,19 @@ public partial class App : System.Windows.Application, ITrayActions
                 if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } pid) { Log("test swipe: the phone window is not open"); return; }
                 IntPtr window;
                 try { using var engine = Process.GetProcessById(pid); window = engine.MainWindowHandle; } catch (ArgumentException) { return; }
+                if (request[0] == "ping")
+                {
+                    Task.Run(async () =>
+                    {
+                        var times = new List<double>(); var lost = 0;
+                        var gap = request.Length > 1 && int.TryParse(request[1], out var g) ? g : 15;
+                        var count = request.Length > 2 && int.TryParse(request[2], out var c) ? c : 200;
+                        for (var i = 0; i < count; i++) { if (await _touch!.PingAsync() is { } ms) times.Add(ms); else lost++; await Task.Delay(gap); }
+                        times.Sort();
+                        if (times.Count > 0) Log($"ping every {gap} ms over {_activeSerial}: median {times[times.Count / 2]:0.0} ms, p95 {times[(int)(0.95 * (times.Count - 1))]:0.0} ms, worst {times[^1]:0.0} ms, lost {lost}, n={times.Count}");
+                    });
+                    return;
+                }
                 if (request[0] == "tap-latency")
                 {
                     var samples = request.Length > 1 && int.TryParse(request[1], out var n) ? n : 25;
@@ -226,7 +276,7 @@ public partial class App : System.Windows.Application, ITrayActions
 
         _tray?.Notify(devices.Any(d => d.State == DeviceState.Unauthorized)
             ? "Tap Allow on the phone's USB debugging prompt."
-            : "No phone found. Plug it in with USB debugging switched on.");
+            : _settings.WirelessAddress is null ? "No phone found. Plug it in with USB debugging switched on." : "Phone not found on Wi-Fi. Check that it is on the same network, or plug it in once.");
         ShowStatus();
         return null;
     }
@@ -243,7 +293,7 @@ public partial class App : System.Windows.Application, ITrayActions
         Log($"opening phone: quality {_settings.Quality}, sound on {_settings.Sound}");
         _mirror = _supervisor!.OpenWindow(options);
         // If the phone is locked and fingerprint unlock is set up, offer the Hello prompt straight away.
-        if (_vault!.Has(phone.Serial)) _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
+        if (_vault!.Has(Known(phone.Serial))) _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
     }
 
     /// <summary>
@@ -266,7 +316,7 @@ public partial class App : System.Windows.Application, ITrayActions
         }
 
         if (_vault is null || Volatile.Read(ref _unlocking) != 0 || Environment.TickCount64 < _nextClickCheck) return;
-        if (!_vault.Has(phone.Serial) || _phoneLocked == false) return; // known to be unlocked: nothing to ask
+        if (!_vault.Has(Known(phone.Serial)) || _phoneLocked == false) return; // known to be unlocked: nothing to ask
         _nextClickCheck = Environment.TickCount64 + 3000;
         _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
     }
@@ -296,7 +346,7 @@ public partial class App : System.Windows.Application, ITrayActions
     public void UnlockPhone()
     {
         if (ReadyPhone() is not { } phone) return;
-        if (!_vault!.Has(phone.Serial)) { SetUpFingerprintUnlock(); return; }
+        if (!_vault!.Has(Known(phone.Serial))) { SetUpFingerprintUnlock(); return; }
         _ = UnlockAsync(phone.Serial, askIfNotLocked: true);
     }
 
@@ -315,7 +365,7 @@ public partial class App : System.Windows.Application, ITrayActions
             // until the fingerprint is accepted, and by then the pad is usually already waiting.
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var preparing = _phoneLock.PrepareAsync(serial);
-            var pin = await _vault!.RevealAsync(serial);
+            var pin = await _vault!.RevealAsync(Known(serial));
             var helloMs = watch.ElapsedMilliseconds;
             if (pin is null)
             {
@@ -355,14 +405,14 @@ public partial class App : System.Windows.Application, ITrayActions
             _tray?.Notify("Windows Hello is not set up on this laptop. Set it up in Windows Settings, Accounts, Sign-in options.");
             return;
         }
-        var saved = new PinSetupWindow(pin => _vault!.StoreAsync(phone.Serial, pin)).ShowDialog() == true;
+        var saved = new PinSetupWindow(pin => _vault!.StoreAsync(Known(phone.Serial), pin)).ShowDialog() == true;
         Log(saved ? "fingerprint unlock set up for this phone" : "fingerprint unlock setup cancelled");
         if (saved) _tray?.Notify("Fingerprint unlock is on. It will ask when the phone is locked.");
     }
 
     public async void TurnOffFingerprintUnlock()
     {
-        foreach (var device in _supervisor?.Devices ?? []) _vault?.Forget(device.Serial);
+        foreach (var device in _supervisor?.Devices ?? []) _vault?.Forget(Known(device.Serial));
         await HelloKey.DeleteAsync();
         Log("fingerprint unlock turned off; saved PIN erased");
         _tray?.Notify("Fingerprint unlock is off and the saved PIN has been erased.");
@@ -429,7 +479,7 @@ public partial class App : System.Windows.Application, ITrayActions
         var link = d.IsWireless ? "Wi-Fi" : "USB";
         return d.State switch
         {
-            DeviceState.Device => $"Connected over {link}: {d.Serial}",
+            DeviceState.Device => d.IsWireless ? $"Connected over Wi-Fi, no cable needed ({d.Serial})" : $"Connected over {link}: {d.Serial}",
             DeviceState.Unauthorized => "Waiting for you to tap Allow on the phone",
             DeviceState.Offline => $"Phone is offline: {d.Serial}",
             _ => $"Phone state unknown: {d.Serial}",
