@@ -46,6 +46,33 @@ public sealed class PhoneTouch(SessionSupervisor supervisor, PhonePackages packa
         _process.StateChanged += (_, state) => { if (state != SupervisedState.Running) Screen = null; };
     }
 
+    private int _warming;
+
+    /// <summary>
+    /// Over Wi-Fi a phone that has nothing to send lets its radio doze, and the first command after a quiet
+    /// moment waits for it to wake. While this is on, a tiny question is sent to the phone many times a
+    /// second and answered, which keeps the radio awake, so the first touch is as quick as the rest.
+    /// Meant to be on only while the pointer is over the phone window.
+    /// </summary>
+    public bool KeepWarm
+    {
+        get => Volatile.Read(ref _warming) == 1;
+        set
+        {
+            if (!value) { Volatile.Write(ref _warming, 0); return; }
+            if (Interlocked.Exchange(ref _warming, 1) == 1) return;
+            _ = Task.Run(async () =>
+            {
+                while (Volatile.Read(ref _warming) == 1)
+                {
+                    if (Ready) await PingAsync().ConfigureAwait(false);
+                    await Task.Delay(WarmIntervalMs).ConfigureAwait(false);
+                }
+            });
+        }
+    }
+    public int WarmIntervalMs { get; set; } = 30;
+
     /// <summary>Stops the injector, for example before starting it again over a different connection.</summary>
     public async Task StopAsync()
     {

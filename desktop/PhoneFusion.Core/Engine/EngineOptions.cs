@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace PhoneFusion.Core.Engine;
 
@@ -39,6 +39,10 @@ public sealed record EngineOptions
     public string? VideoBitRate { get; init; }
     public string? VideoCodec { get; init; }
     public bool PrintFps { get; init; } = true;
+    /// <summary>Encoder settings passed to the phone's video encoder, as "key:type=value,..." (engine syntax).</summary>
+    public string? VideoCodecOptions { get; init; }
+    /// <summary>Further engine flags, for experiments.</summary>
+    public IReadOnlyList<string> Extra { get; init; } = [];
 
     public (int X, int Y, int Width, int Height)? WindowBounds { get; init; }
 
@@ -84,9 +88,11 @@ public sealed record EngineOptions
             if (MaxSize is { } size) a.Add($"--max-size={size}");
             if (VideoBitRate is not null) a.Add($"--video-bit-rate={VideoBitRate}");
             if (VideoCodec is not null) a.Add($"--video-codec={VideoCodec}");
+            if (VideoCodecOptions is not null) a.Add($"--video-codec-options={VideoCodecOptions}");
             if (PrintFps) a.Add("--print-fps");
         }
 
+        a.AddRange(Extra);
         if (Window)
         {
             if (Borderless) a.Add("--window-borderless");

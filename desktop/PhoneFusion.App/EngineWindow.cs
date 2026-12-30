@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace PhoneFusion.App;
@@ -63,7 +63,7 @@ public static class EngineWindow
     /// Covers: command to the phone, one frame drawn, capture, encode, transfer, decode, display.
     /// The window is kept on top for the duration so nothing can cover the sampled pixel.
     /// </summary>
-    public static string MeasureInjectedTouch(IntPtr window, int samples, Action<char, double, double> send)
+    public static string MeasureInjectedTouch(IntPtr window, int samples, Action<char, double, double> send, int gapMs = 250)
     {
         if (!GetClientRect(window, out var client)) return "tap latency: no window";
         var centre = new Point { X = client.Right / 2, Y = client.Bottom / 2 };
@@ -86,7 +86,7 @@ public static class EngineWindow
                     if (Math.Abs(Brightness() - before) > 90) { seen = watch.Elapsed.TotalMilliseconds; break; }
                 send('U', 0.5, 0.5);
                 if (i >= 2) { if (seen is { } ms) results.Add(ms); else missed++; }
-                Thread.Sleep(250 + Random.Shared.Next(200));
+                Thread.Sleep(gapMs + Random.Shared.Next(200));
             }
         }
         finally
@@ -99,6 +99,38 @@ public static class EngineWindow
         return $"tap latency (injected touch to visible change): median {results[results.Count / 2]:0} ms, p95 {results[(int)(0.95 * (results.Count - 1))]:0} ms, " +
                $"min {results[0]:0}, max {results[^1]:0}, n={results.Count}{(missed > 0 ? $", missed {missed}" : "")}";
     }
+
+    /// <summary>Whether a point in screen pixels lies inside the window's picture area.</summary>
+    public static bool IsInsideClient(IntPtr window, int screenX, int screenY)
+    {
+        var point = new Point { X = screenX, Y = screenY };
+        return ScreenToClient(window, ref point) && GetClientRect(window, out var client)
+            && point.X >= 0 && point.Y >= 0 && point.X < client.Right && point.Y < client.Bottom;
+    }
+
+    /// <summary>Centre of the window's picture area, in screen pixels.</summary>
+    public static (int X, int Y) Centre(IntPtr window)
+    {
+        GetClientRect(window, out var client);
+        var point = new Point { X = client.Right / 2, Y = client.Bottom / 2 };
+        ClientToScreen(window, ref point);
+        return (point.X, point.Y);
+    }
+
+    /// <summary>Whether the mouse pointer is currently over a window of the given process.</summary>
+    public static bool PointerIsOver(int processId)
+    {
+        if (!GetCursorPos(out var at)) return false;
+        var window = WindowFromPoint(at);
+        if (window == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(window, out var owner);
+        return owner == (uint)processId;
+    }
+
+    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }

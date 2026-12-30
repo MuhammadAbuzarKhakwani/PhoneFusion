@@ -138,3 +138,22 @@ Cable for comparison: 75 / 83 ms.
 - Cable pulled out mid-session on the home network: session continued after about 1 s: pass (seen in the log).
 - Android's forced low-latency and high-performance Wi-Fi commands need root on this phone: refused for the shell user.
 - Not tested: a 5 GHz hotspot; swipes by hand on the direct link; going back to the home network without the cable.
+
+## Looking for delay to remove, 2026-12-30 (direct Wi-Fi link, injected touch to visible change, n=40 per run)
+
+| Engine settings | Median | p95 |
+|---|---|---|
+| 1280 px, 4 Mbps, 60 fps cap (current) | 75-84 ms | 84-100 ms |
+| No fps cap, phone asked for 120 Hz | 75 ms | 92 ms |
+| + Qualcomm encoder low-latency mode, priority 0 | 76 ms | 92-94 ms |
+| + 1024 px | 75 ms | 76-92 ms |
+
+None moved the median: about 75 ms is the floor of this pipeline with this measuring method (which itself
+steps in 8 ms, one refresh of the laptop's 120 Hz screen). Early runs in the series had p95 near 380 ms from
+the 2.4 GHz link; later runs did not. The phone's min_refresh_rate was set to 120 for the trial and put back to 60.
+
+First touch after a 2 s pause over Wi-Fi, 20 touches per run: keep-warm off: max 1325 ms and 109 ms;
+keep-warm on: max 100 ms and 92 ms; medians the same (76-84 ms). Suggestive, not conclusive at this sample size.
+
+Instant click ring: drawn by the laptop on the first screen refresh after the request and gone in about
+270 ms (captured frame by frame). Triggered through the test hook; not yet seen with a real click.

@@ -29,6 +29,7 @@ public partial class App : System.Windows.Application, ITrayActions
     private PhoneStats? _stats;
     private CompanionLink? _link;
     private DashboardWindow? _dashboard;
+    private TouchRipple? _ripple;
     private WirelessLink? _wireless;
     private string? _activeSerial; // the connection the phone-side pieces are running over
     private readonly SemaphoreSlim _moving = new(1, 1);
@@ -196,6 +197,26 @@ public partial class App : System.Windows.Application, ITrayActions
         // A click on the phone window while the phone is locked offers the laptop's fingerprint prompt.
         _clicks = new ClickWatcher(() => _mirror is { } m && m.State == SupervisedState.Running ? m.ProcessId : null,
             () => Dispatcher.BeginInvoke(OnPhoneWindowClicked));
+        if (_settings.InstantTouchFeedback)
+        {
+            _ripple = new TouchRipple();
+            _clicks.Pressed = (window, x, y) =>
+            {
+                // Only inside the picture, not on the title bar or the window edge.
+                if (!EngineWindow.IsInsideClient(window, x, y)) return;
+                Dispatcher.BeginInvoke(DispatcherPriority.Send, () => _ripple.ShowAt(x, y));
+            };
+        }
+        // Over Wi-Fi, keep the link awake while the pointer is over the phone window, so the first touch
+        // after a pause is not the slow one. Checked four times a second; costs nothing when the pointer is elsewhere.
+        var hover = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        hover.Tick += (_, _) =>
+        {
+            if (_touch is null) return;
+            var over = _activeSerial?.Contains(':') == true && IsOpen(_mirror) && _mirror!.ProcessId is { } pid && EngineWindow.PointerIsOver(pid);
+            if (_touch.KeepWarm != over) _touch.KeepWarm = over;
+        };
+        hover.Start();
         // Two-finger touchpad movement becomes a real finger drag, injected on the phone (see TouchpadSwipe).
         _swipe = new TouchpadSwipe(() => _touch?.Ready == true ? _touch.Screen : null, (action, x, y, ms) => _touch?.Send(action, x, y, ms))
         {
@@ -226,6 +247,13 @@ public partial class App : System.Windows.Application, ITrayActions
                 if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } pid) { Log("test swipe: the phone window is not open"); return; }
                 IntPtr window;
                 try { using var engine = Process.GetProcessById(pid); window = engine.MainWindowHandle; } catch (ArgumentException) { return; }
+                if (request[0] == "ripple")
+                {
+                    var (cx, cy) = EngineWindow.Centre(window);
+                    _ripple?.ShowAt(cx, cy);
+                    Log($"test ripple at {cx},{cy}");
+                    return;
+                }
                 if (request[0] == "ping")
                 {
                     Task.Run(async () =>
@@ -242,7 +270,17 @@ public partial class App : System.Windows.Application, ITrayActions
                 if (request[0] == "tap-latency")
                 {
                     var samples = request.Length > 1 && int.TryParse(request[1], out var n) ? n : 25;
-                    Task.Run(() => Log(EngineWindow.MeasureInjectedTouch(window, samples, (a, x, y) => _touch?.Send(a, x, y))));
+                    var pause = request.Length > 2 && int.TryParse(request[2], out var p) ? p : 250;
+                    var warm = request.Length > 3 && request[3] == "warm";
+                    Task.Run(() =>
+                    {
+                        hover.Stop();
+                        _touch!.KeepWarm = warm;
+                        Thread.Sleep(500);
+                        Log($"pause {pause} ms, keep-warm {(warm ? "on" : "off")}: " + EngineWindow.MeasureInjectedTouch(window, samples, (a, x, y) => _touch?.Send(a, x, y), pause));
+                        _touch.KeepWarm = false;
+                        Dispatcher.BeginInvoke(hover.Start);
+                    });
                     return;
                 }
                 var kind = request.Length > 1 ? request[1] : "strong";
@@ -298,6 +336,25 @@ public partial class App : System.Windows.Application, ITrayActions
             // Over the air, every megabit competes for airtime with the touches going the other way.
             options = options with { MaxSize = Math.Min(options.MaxSize ?? 1280, 1280), VideoBitRate = "4M" };
             lighter = ", lightened for Wi-Fi (1280 px, 4 Mbps)";
+        }
+        // Experiments only: PHONEFUSION_TRY="fps=0;size=1024;rate=4M;codec=...;extra=--flag --flag"
+        if (Environment.GetEnvironmentVariable("PHONEFUSION_TRY") is { Length: > 0 } trial)
+        {
+            foreach (var part in trial.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var pair = part.Split('=', 2);
+                if (pair.Length != 2) continue;
+                options = pair[0] switch
+                {
+                    "fps" => options with { MaxFps = int.Parse(pair[1]) is > 0 and var f ? f : null },
+                    "size" => options with { MaxSize = int.Parse(pair[1]) },
+                    "rate" => options with { VideoBitRate = pair[1] },
+                    "codec" => options with { VideoCodecOptions = pair[1] },
+                    "extra" => options with { Extra = pair[1].Split(' ', StringSplitOptions.RemoveEmptyEntries) },
+                    _ => options,
+                };
+            }
+            lighter += $", trial [{trial}]";
         }
         Log($"opening phone: quality {_settings.Quality}, sound on {_settings.Sound}{lighter}");
         _mirror = _supervisor!.OpenWindow(options);
