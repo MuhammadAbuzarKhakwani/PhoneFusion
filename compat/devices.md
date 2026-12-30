@@ -82,3 +82,28 @@ S1 to S4, S6 to S12, S14, S15; wireless links; audio; typing in a non-Latin scri
 - Only one ADB server can hold a USB phone at a time. A second server on another port sees the phone as absent or loses it. The connection doctor needs a check for another `adb.exe` running (Android Studio, another mirroring tool).
 - The engine mirrors the main screen through a virtual display of its own (id 8 here), in addition to any app display.
 - The first engine start after the files are unpacked took 13 s before its first output line; later starts took under 1 s. Probably the antivirus scanning new executables; to confirm.
+
+## Two-finger touchpad swipe, measured 2026-12-30 (moto g stylus 2025, Synaptics touchpad)
+
+Delays, measured not estimated:
+- Command path laptop -> phone injector -> laptop: median 2.3-7.1 ms, worst 32 ms (20 round trips per start).
+- Injected touch to visible change in the phone window: median 75 ms, p95 83 ms (n=30).
+
+What the touchpad sends for one flick (from the app's own trace): finger events every 7 ms for 35-90 ms,
+a pause of 20-45 ms, then Windows' glide every 16 ms for up to 0.8 s, adding 5-10 times the finger movement.
+Treating the glide as finger movement was the cause of "laggy", skipped pages and half-landed videos.
+
+Findings on the phone:
+- The launcher ignores a flick whose first touch point jumps far in the instant after the press, when the
+  points arrive in real time (the same points sent in one burst are accepted). Six shapes were tried; only
+  that one failed. The saved-up first movement is now released over the following points.
+- Touch points are stamped with the touchpad's timing: the first write after a pause took about 30 ms and
+  squeezed a stroke.
+
+Replay of recorded strokes through the app (no person at the touchpad):
+- Home screen: left/right flicks, strong and light: one page per flick, 6 of 6, then again 4 of 4 matching
+  Android's own `input swipe` step for step (feed, back, next page, back).
+- One earlier run showed three flicks in a row with no page change after the news feed had been opened by a
+  slow drag; not reproduced, cause unknown.
+- Settings list: light and strong flicks fling, slow drag follows, no assistant, no notification shade.
+- Not tested: a person's fingers on the touchpad with this version; short-video feeds.

@@ -70,6 +70,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 if (source == "mirror" && EngineLog.TryParseFps(line, out var fps, out var skipped))
                 {
                     Dispatcher.BeginInvoke(() => _dashboard?.SetFrameRate(fps, skipped));
+                    if (e.Args.Contains("--test-hooks")) _log.Write("fps", $"{fps} shown, {skipped} skipped");
                     return;
                 }
                 _status.AddLog(source, line);
@@ -104,7 +105,17 @@ public partial class App : System.Windows.Application, ITrayActions
                         _link.Start(ready.Serial);
                         _ = Task.Run(async () =>
                         {
-                            try { await _touch.StartAsync(ready.Serial); }
+                            try
+                            {
+                                _touch.Verbose = e.Args.Contains("--test-hooks");
+                                await _touch.StartAsync(ready.Serial);
+                                // Time the command path to the phone, so swipe lag can be attributed.
+                                for (var wait = 0; wait < 50 && !_touch.Ready; wait++) await Task.Delay(200);
+                                var times = new List<double>();
+                                for (var i = 0; i < 20; i++) { if (await _touch.PingAsync() is { } ms) times.Add(ms); await Task.Delay(30); }
+                                times.Sort();
+                                if (times.Count > 0) Log($"touch command path: median {times[times.Count / 2]:0.0} ms, worst {times[^1]:0.0} ms over {times.Count} round trips");
+                            }
                             catch (Exception error) { Log($"touch injector could not start: {error.Message}"); }
                         });
                     }
@@ -147,11 +158,21 @@ public partial class App : System.Windows.Application, ITrayActions
         _clicks = new ClickWatcher(() => _mirror is { } m && m.State == SupervisedState.Running ? m.ProcessId : null,
             () => Dispatcher.BeginInvoke(OnPhoneWindowClicked));
         // Two-finger touchpad movement becomes a real finger drag, injected on the phone (see TouchpadSwipe).
-        _swipe = new TouchpadSwipe(() => _touch?.Ready == true ? _touch.Screen : null, (action, x, y) => _touch?.Send(action, x, y))
+        _swipe = new TouchpadSwipe(() => _touch?.Ready == true ? _touch.Screen : null, (action, x, y, ms) => _touch?.Send(action, x, y, ms))
         {
             Sensitivity = _settings.SwipeSensitivity,
+            Trace = line => _log?.Write("swipe", line),
         };
-        if (_settings.TouchpadSwipes) _clicks.Wheel = _swipe.OnWheel;
+        // Wheel movement over the phone window that is NOT converted (notched steps) is recorded too, so
+        // the log shows everything the touchpad driver sends.
+        var passed = 0;
+        if (_settings.TouchpadSwipes) _clicks.Wheel = (window, point, delta, horizontal) =>
+        {
+            var taken = _swipe.OnWheel(window, point, delta, horizontal);
+            if (!taken && Interlocked.Increment(ref passed) <= 200)
+                _log?.Write("swipe", $"left to the engine: {(horizontal ? "sideways" : "vertical")} wheel delta {delta} (injector ready: {_touch?.Ready})");
+            return taken;
+        };
 
         // "--test-hooks": lets an automated check ask for a swipe by writing its direction to a file.
         if (e.Args.Contains("--test-hooks"))
@@ -166,10 +187,17 @@ public partial class App : System.Windows.Application, ITrayActions
                 if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } pid) { Log("test swipe: the phone window is not open"); return; }
                 IntPtr window;
                 try { using var engine = Process.GetProcessById(pid); window = engine.MainWindowHandle; } catch (ArgumentException) { return; }
-                var total = request.Length > 1 && int.TryParse(request[1], out var t) ? t : 500;
-                var duration = request.Length > 2 && int.TryParse(request[2], out var d) ? d : 350;
-                Log($"test swipe {request[0]} (total {total}, {duration} ms), injector ready: {_touch?.Ready}");
-                Task.Run(() => _swipe.Simulate(window, request[0], total, duration));
+                if (request[0] == "tap-latency")
+                {
+                    var samples = request.Length > 1 && int.TryParse(request[1], out var n) ? n : 25;
+                    Task.Run(() => Log(EngineWindow.MeasureInjectedTouch(window, samples, (a, x, y) => _touch?.Send(a, x, y))));
+                    return;
+                }
+                var kind = request.Length > 1 ? request[1] : "strong";
+                var total = request.Length > 2 && int.TryParse(request[2], out var t) ? t : 500;
+                var duration = request.Length > 3 && int.TryParse(request[3], out var d) ? d : 600;
+                Log($"test swipe {request[0]} {kind} (total {total}, {duration} ms), injector ready: {_touch?.Ready}");
+                Task.Run(() => _swipe.Simulate(window, request[0], kind, total, duration));
             };
             poll.Start();
         }

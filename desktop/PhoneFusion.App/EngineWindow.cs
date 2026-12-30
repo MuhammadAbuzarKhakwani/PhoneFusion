@@ -57,6 +57,58 @@ public static class EngineWindow
         catch (OperationCanceledException) { }
     }
 
+    /// <summary>
+    /// Times a touch injected on the phone until its effect is visible in the phone window. The phone must
+    /// be showing the companion app's measuring screen, which flips black and white on every touch.
+    /// Covers: command to the phone, one frame drawn, capture, encode, transfer, decode, display.
+    /// The window is kept on top for the duration so nothing can cover the sampled pixel.
+    /// </summary>
+    public static string MeasureInjectedTouch(IntPtr window, int samples, Action<char, double, double> send)
+    {
+        if (!GetClientRect(window, out var client)) return "tap latency: no window";
+        var centre = new Point { X = client.Right / 2, Y = client.Bottom / 2 };
+        ClientToScreen(window, ref centre);
+        SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, 0x0013); // topmost; no move, no size, no activate
+        Thread.Sleep(300);
+        var screen = GetDC(IntPtr.Zero);
+        int Brightness() { var c = GetPixel(screen, centre.X, centre.Y); return (int)((c & 0xFF) + ((c >> 8) & 0xFF) + ((c >> 16) & 0xFF)) / 3; }
+        var results = new List<double>();
+        var missed = 0;
+        try
+        {
+            for (var i = 0; i < samples + 2; i++)
+            {
+                var before = Brightness();
+                var watch = Stopwatch.StartNew();
+                send('D', 0.5, 0.5);
+                double? seen = null;
+                while (watch.ElapsedMilliseconds < 1500)
+                    if (Math.Abs(Brightness() - before) > 90) { seen = watch.Elapsed.TotalMilliseconds; break; }
+                send('U', 0.5, 0.5);
+                if (i >= 2) { if (seen is { } ms) results.Add(ms); else missed++; }
+                Thread.Sleep(250 + Random.Shared.Next(200));
+            }
+        }
+        finally
+        {
+            ReleaseDC(IntPtr.Zero, screen);
+            SetWindowPos(window, new IntPtr(-2), 0, 0, 0, 0, 0x0013); // back to an ordinary window
+        }
+        if (results.Count == 0) return $"tap latency: no change seen in {samples} tries (is the measuring screen showing?)";
+        results.Sort();
+        return $"tap latency (injected touch to visible change): median {results[results.Count / 2]:0} ms, p95 {results[(int)(0.95 * (results.Count - 1))]:0} ms, " +
+               $"min {results[0]:0}, max {results[^1]:0}, n={results.Count}{(missed > 0 ? $", missed {missed}" : "")}";
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc, int x, int y);
+
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? className, string? title);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);

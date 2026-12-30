@@ -1,4 +1,4 @@
-package com.phonefusion.agent
+﻿package com.phonefusion.agent
 
 import android.os.SystemClock
 import android.view.InputDevice
@@ -47,7 +47,13 @@ object TouchInjector {
         while (true) {
             val line = input.readLine() ?: break // the laptop has gone
             val parts = line.trim().split(' ')
-            if (parts.size != 3) continue
+            // "P n": answer at once, so the laptop can time the command path on its own.
+            if (parts.size == 2 && parts[0] == "P") { println("PONG ${parts[1]}"); System.out.flush(); continue }
+            if (parts.size != 3 && parts.size != 4) continue
+            // Optional 4th field: milliseconds since the finger went down, as timed on the laptop.
+            // Commands can arrive in bunches; stamping events with their arrival time would then squash
+            // a stroke into an instant and the phone would misjudge its speed.
+            val offset = parts.getOrNull(3)?.toLongOrNull()
             val x = parts[1].toFloatOrNull() ?: continue
             val y = parts[2].toFloatOrNull() ?: continue
             try {
@@ -57,28 +63,50 @@ object TouchInjector {
                         screenSize().let { width = it.first; height = it.second }
                         downTime = SystemClock.uptimeMillis()
                         isDown = true
-                        send(MotionEvent.ACTION_DOWN, x * width, y * height)
+                        moves = 0; refused = 0; lastTime = downTime; arrivals.clear()
+                        send(MotionEvent.ACTION_DOWN, x * width, y * height, downTime)
                     }
-                    "M" -> if (isDown) send(MotionEvent.ACTION_MOVE, x * width, y * height)
-                    "U" -> if (isDown) { send(MotionEvent.ACTION_UP, x * width, y * height); isDown = false }
+                    "M" -> if (isDown) { moves++; arrivals.add(SystemClock.uptimeMillis() - downTime); send(MotionEvent.ACTION_MOVE, x * width, y * height, stamp(offset)) }
+                    "U" -> if (isDown) {
+                        send(MotionEvent.ACTION_UP, x * width, y * height, stamp(offset)); isDown = false
+                        if (verbose || refused > 0) {
+                            println("STROKE moves $moves refused $refused span ${lastTime - downTime} arrived ${arrivals.joinToString(",")} up ${SystemClock.uptimeMillis() - downTime}")
+                            System.out.flush()
+                        }
+                    }
+                    // Abandon the touch without it counting as a tap or a swipe.
+                    "C" -> if (isDown) { send(MotionEvent.ACTION_CANCEL, x * width, y * height, stamp(offset)); isDown = false }
                 }
             } catch (e: Throwable) {
                 println("ERROR ${e.javaClass.simpleName}: ${e.cause?.message ?: e.message}")
                 System.out.flush()
             }
         }
-        if (isDown) try { send(MotionEvent.ACTION_CANCEL, 0f, 0f) } catch (_: Throwable) { }
+        if (isDown) try { send(MotionEvent.ACTION_CANCEL, 0f, 0f, SystemClock.uptimeMillis()) } catch (_: Throwable) { }
     }
 
-    private fun send(action: Int, x: Float, y: Float) {
+    private var moves = 0
+    private var refused = 0
+    private var lastTime = 0L
+    private val arrivals = ArrayList<Long>()
+
+    /** Event time: the laptop's timing when given, never earlier than the previous event. */
+    private fun stamp(offset: Long?): Long {
+        val time = if (offset != null) downTime + offset else SystemClock.uptimeMillis()
+        lastTime = maxOf(lastTime, time)
+        return lastTime
+    }
+
+    private fun send(action: Int, x: Float, y: Float, time: Long) {
         val properties = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
         val coordinates = arrayOf(MotionEvent.PointerCoords().apply {
             this.x = x; this.y = y; pressure = if (action == MotionEvent.ACTION_UP) 0f else 1f; size = 1f
         })
-        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1, properties, coordinates,
+        val event = MotionEvent.obtain(downTime, time, action, 1, properties, coordinates,
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         try {
             val accepted = inject.invoke(manager, event, ASYNC)
+            if (accepted == false) refused++
             // A refusal is silent unless reported; report it for presses and lifts (not every move).
             if (accepted == false && action != MotionEvent.ACTION_MOVE) {
                 println("REFUSED action $action at ${x.toInt()},${y.toInt()}")

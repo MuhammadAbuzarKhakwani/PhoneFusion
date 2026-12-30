@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using PhoneFusion.Core.Supervision;
 
@@ -19,15 +19,23 @@ public sealed class PhoneTouch(SessionSupervisor supervisor, PhonePackages packa
 
     public event Action<string>? Log;
 
+    /// <summary>Ask the injector to report every stroke it receives (for testing).</summary>
+    public bool Verbose { get; set; }
+
     public async Task StartAsync(string serial)
     {
         if (_process is not null) return;
         await AgentFile.EnsureAsync(supervisor.Adb, serial, packages).ConfigureAwait(false);
         _process = supervisor.StartInteractive("touch", serial,
-            $"CLASSPATH={PhonePackages.AgentOnPhone} app_process / com.phonefusion.agent.Main touch",
+            $"CLASSPATH={PhonePackages.AgentOnPhone} app_process / com.phonefusion.agent.Main touch{(Verbose ? " verbose" : "")}",
             line =>
             {
                 var parts = line.Trim().Split(' ');
+                if (parts.Length == 2 && parts[0] == "PONG" && int.TryParse(parts[1], out var id))
+                {
+                    if (_pings.TryRemove(id, out var waiting)) waiting.TrySetResult(System.Diagnostics.Stopwatch.GetTimestamp());
+                    return;
+                }
                 if (parts.Length == 3 && parts[0] == "READY" && int.TryParse(parts[1], out var w) && int.TryParse(parts[2], out var h))
                 {
                     Screen = (w, h);
@@ -38,12 +46,38 @@ public sealed class PhoneTouch(SessionSupervisor supervisor, PhonePackages packa
         _process.StateChanged += (_, state) => { if (state != SupervisedState.Running) Screen = null; };
     }
 
-    /// <summary>Finger down, moved or lifted at a point given as fractions of the screen (0 to 1).</summary>
-    public void Send(char action, double x, double y)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<long>> _pings = new();
+    private int _nextPing;
+    private long _downAt;
+
+    /// <summary>
+    /// Times one command to the injector and its answer: laptop, ADB, USB, the phone's shell and back.
+    /// Returns milliseconds, or null if there was no answer within a second.
+    /// </summary>
+    public async Task<double?> PingAsync()
     {
         var stream = _process?.Input;
+        if (stream is null) return null;
+        var id = Interlocked.Increment(ref _nextPing);
+        var waiting = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pings[id] = waiting;
+        var sent = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { lock (_write) { stream.Write(Encoding.ASCII.GetBytes($"P {id}\n")); stream.Flush(); } }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { _pings.TryRemove(id, out _); return null; }
+        if (await Task.WhenAny(waiting.Task, Task.Delay(1000)).ConfigureAwait(false) != waiting.Task) { _pings.TryRemove(id, out _); return null; }
+        return (waiting.Task.Result - sent) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+    }
+
+    /// <summary>Finger down, moved or lifted at a point given as fractions of the screen (0 to 1).</summary>
+    public void Send(char action, double x, double y, double? sinceDownMs = null)
+    {
+        // Each command carries its own time since the finger went down, so the phone can stamp the
+        // touch with when it happened on the laptop, not when the command happened to arrive.
+        if (action == 'D') _downAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        var since = sinceDownMs is { } given ? (long)Math.Round(given) : (System.Diagnostics.Stopwatch.GetTimestamp() - _downAt) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+        var stream = _process?.Input;
         if (stream is null) return;
-        var line = string.Create(CultureInfo.InvariantCulture, $"{action} {Math.Clamp(x, 0, 1):0.####} {Math.Clamp(y, 0, 1):0.####}\n");
+        var line = string.Create(CultureInfo.InvariantCulture, $"{action} {Math.Clamp(x, 0, 1):0.####} {Math.Clamp(y, 0, 1):0.####} {since}\n");
         try
         {
             lock (_write)

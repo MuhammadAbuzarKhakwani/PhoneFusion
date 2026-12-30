@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using PhoneFusion.Core.Engine;
 
@@ -14,8 +14,8 @@ public sealed class Settings
     /// <summary>Turn two-finger touchpad movement into a finger drag on the phone, instead of mouse-wheel scrolling.</summary>
     /// The drag is injected on the phone; nothing on the laptop's own pointer is moved.
     public bool TouchpadSwipes { get; set; } = true;
-    /// <summary>Window pixels the virtual finger moves per unit of touchpad movement.</summary>
-    public double SwipeSensitivity { get; set; } = 0.6;
+    /// <summary>Fraction of the phone's screen the virtual finger travels per 1000 units of touchpad movement.</summary>
+    public double SwipeSensitivity { get; set; } = 0.3;
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "settings.json");
