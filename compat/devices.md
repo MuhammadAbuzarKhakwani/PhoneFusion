@@ -239,3 +239,21 @@ cancellation is not offered by the test laptop's sound driver (Conexant), so onl
 is available there; the last test's repeating echo came through the second phone's speaker in the same room and
 its lag from the home Wi-Fi (gaps up to 1.1 s), so it says little about a real call. Open: echo handling, a
 headphones switch, answer and hang-up controls, behaviour on other phones.
+
+## The phone's own screen while mirrored, 2026-12-31
+
+Reported: the phone's screen is forced off; it should go dark once, and using the phone by hand must work normally.
+Reproduced with the power key: wake by hand, screen dark again 0.6 s later; next press put the phone to sleep
+(Android believes a dark-but-awake screen is on); next press woke it and it went dark again. Unusable by hand.
+
+Rule now: the laptop darkens the panel only after a wake it caused itself (a click on a sleeping phone, the
+unlock). Any other wake leaves the screen on. A power-button press while the laptop had the panel dark is
+answered by waking the phone with its screen on (sleep reason read from "dumpsys power": power_button).
+
+Tested with the power key over adb, panel state read from SurfaceFlinger (powerMode):
+- asleep, power pressed: awake, panel On, still On after 12 s; logged as woken from the phone itself: pass.
+- screen on, power pressed: asleep and stays asleep: pass.
+- panel dark by the laptop, power pressed: phone woken again with the panel On: pass.
+- wake caused by a click in the laptop window: panel switched off again: pass (seen when the user clicked during the test).
+Not tested: the real power button, tap-to-wake, lifting the phone, a notification lighting the screen (each should
+count as "not the laptop" by the same rule). Touches on the panel while it is dark still reach the phone; not addressed.

@@ -427,6 +427,7 @@ public partial class App : System.Windows.Application, ITrayActions
         }
         Log($"opening phone: quality {_settings.Quality}, sound on {_settings.Sound}{lighter}");
         _mirror = _supervisor!.OpenWindow(options);
+        _panelDark = options.TurnPhoneScreenOff; // the engine switches the panel off once, when it starts
         // If the phone is locked and fingerprint unlock is set up, offer the Hello prompt straight away.
         if (_vault!.Has(Known(phone.Serial))) _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
     }
@@ -447,6 +448,7 @@ public partial class App : System.Windows.Application, ITrayActions
         {
             _nextWake = Environment.TickCount64 + 1500;
             Log("click on a sleeping phone: waking it");
+            LaptopWakes();
             if (_touch?.Ready == true) _touch.Key(224); else _ = _supervisor!.Adb.ShellAsync(phone.Serial, "input keyevent KEYCODE_WAKEUP");
         }
 
@@ -459,25 +461,71 @@ public partial class App : System.Windows.Application, ITrayActions
     private bool? _phoneScreenOn, _phoneLocked; // null until the phone app has reported
     private long _nextWake;
 
-    /// <summary>
-    /// The phone reported that it woke, slept, locked or unlocked. While the phone window is open its
-    /// physical screen is meant to stay dark, so each time the phone wakes (a tap on it, its power
-    /// button, or a wake from the laptop) the panel is switched off again.
-    /// </summary>
+    // Who the phone's screen belongs to at any moment.
+    //
+    // The problem: while the phone is used from the laptop its own screen is dark (less battery, no
+    // glow on the desk). The first version re-darkened it after EVERY wake. So when the owner picked
+    // the phone up and pressed the power button, the screen came on and went dark again 0.6 s later;
+    // a second press put the phone to sleep; a third woke it, and it went dark again. The phone could
+    // not be used by hand at all (reproduced with the power key).
+    //
+    // The rule now: the laptop darkens the screen only after a wake that the laptop itself caused.
+    // A wake it did not cause is the owner (power button, tap, lifting the phone, fingerprint) or the
+    // phone (an alarm, a call), and the screen is then left alone for as long as it stays on.
+    //
+    // One more case: with the panel dark but the phone awake, a press of the power button means
+    // "show me my phone", yet to Android it means "go to sleep", because Android believes the screen
+    // is on. So when the phone falls asleep by the power button while the laptop had its panel dark,
+    // the laptop wakes it again and leaves the screen on: one press, screen on, as on any phone.
+    private long _laptopWakeUntil;  // a wake reported before this tick is the laptop's own
+    private bool _panelDark;        // the laptop (or the engine at start) has switched the panel off
+
+    /// <summary>Called just before the laptop wakes the phone, so the wake is recognised as its own.</summary>
+    private void LaptopWakes() => Volatile.Write(ref _laptopWakeUntil, Environment.TickCount64 + 4000);
+
+    /// <summary>The phone reported that it woke, slept, locked or unlocked.</summary>
     private void OnPhoneState(bool screenOn, bool locked)
     {
         var woke = screenOn && _phoneScreenOn == false;
+        var slept = !screenOn && _phoneScreenOn == true;
         _phoneScreenOn = screenOn;
         _phoneLocked = locked;
         Log($"phone: {(screenOn ? "awake" : "asleep")}, {(locked ? "locked" : "unlocked")}");
-        if (!woke || !_settings.KeepPhoneScreenOff || !IsOpen(_mirror) || _mirror!.ProcessId is not { } engine) return;
-        _ = Dispatcher.InvokeAsync(async () =>
-        {
-            await Task.Delay(600); // let the wake finish, or the phone turns the panel straight back on
-            if (IsOpen(_mirror) && EngineWindow.TurnPhoneScreenOff(engine)) Log("phone woke while mirrored: its screen switched off again");
-        });
-    }
+        if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } engine) return;
 
+        if (woke)
+        {
+            var byLaptop = Environment.TickCount64 <= Volatile.Read(ref _laptopWakeUntil);
+            if (!byLaptop)
+            {
+                _panelDark = false;
+                Log("phone woken from the phone itself: its screen is left on");
+                return;
+            }
+            if (!_settings.KeepPhoneScreenOff) { _panelDark = false; return; }
+            _ = Dispatcher.InvokeAsync(async () =>
+            {
+                await Task.Delay(600); // let the wake finish, or the phone turns the panel straight back on
+                if (IsOpen(_mirror) && EngineWindow.TurnPhoneScreenOff(engine)) { _panelDark = true; Log("phone woken from the laptop: its screen switched off again"); }
+            });
+        }
+        else if (slept && _panelDark && _activeSerial is { } serial)
+        {
+            _panelDark = false; // asleep: the panel state starts afresh at the next wake
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var (_, reason) = await _supervisor!.Adb.ShellAsync(serial, "dumpsys power | grep -m1 mLastSleepReason", TimeSpan.FromSeconds(5));
+                    if (!reason.Contains("power_button")) return;
+                    // Not marked as the laptop's wake, so the screen is left on when the phone reports it.
+                    Log("power button pressed while the screen was dark: waking the phone with its screen on");
+                    if (_touch?.Ready == true) _touch.Key(224); else await _supervisor.Adb.ShellAsync(serial, "input keyevent KEYCODE_WAKEUP");
+                }
+                catch (Exception) { /* the phone went away */ }
+            });
+        }
+    }
     public void UnlockPhone()
     {
         if (ReadyPhone() is not { } phone) return;
@@ -502,7 +550,8 @@ public partial class App : System.Windows.Application, ITrayActions
             // With the touch injector running, nothing needs preparing: it can swipe and type in a few
             // milliseconds once the fingerprint is accepted. Without it, the slower commands start now.
             var quick = _touch?.Ready == true;
-            if (quick) _touch!.Key(224); // wake the phone, so the lock screen is visible behind the prompt
+            if (quick) { LaptopWakes(); _touch!.Key(224); } // wake the phone, so the lock screen is visible behind the prompt
+            if (!quick) LaptopWakes(); // the step-by-step way wakes the phone with a command of its own
             var preparing = quick ? null : _phoneLock.PrepareAsync(serial);
             var pin = await _vault!.RevealAsync(Known(serial));
             var helloMs = watch.ElapsedMilliseconds;
@@ -519,6 +568,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 // pad is not asked about: swipe, a short pause for it to settle, type, then check the
                 // result (that check takes under 0.1 s). If the phone is still locked, the slower,
                 // step-by-step way below takes over.
+                LaptopWakes();
                 _touch.Key(224);
                 if (_phoneScreenOn == false) await Task.Delay(250);
                 await _touch.SwipeAsync(0.5, 0.85, 0.5, 0.25, 120);
