@@ -24,6 +24,7 @@ public partial class App : System.Windows.Application, ITrayActions
     private PhoneLock? _phoneLock;
     private int _unlocking;
     private ClickWatcher? _clicks;
+    private TouchpadSwipe? _swipe;
     private PhoneStats? _stats;
     private CompanionLink? _link;
     private DashboardWindow? _dashboard;
@@ -34,7 +35,13 @@ public partial class App : System.Windows.Application, ITrayActions
     {
         base.OnStartup(e);
 
-        _singleInstance = new Mutex(true, "PhoneFusion.TrayHost", out var first);
+        // One copy per user. If the previous copy died without releasing the lock (seen once: a process
+        // left half-exited), Windows reports the lock as abandoned and this copy takes over instead of
+        // refusing to start for ever.
+        _singleInstance = new Mutex(false, "PhoneFusion.TrayHost");
+        bool first;
+        try { first = _singleInstance.WaitOne(0); }
+        catch (AbandonedMutexException) { first = true; }
         if (!first) { Shutdown(); return; }
 
         _settings = Settings.Load();
@@ -127,8 +134,11 @@ public partial class App : System.Windows.Application, ITrayActions
         // delay opening the phone.
         _hotkey = new GlobalHotkey(GlobalHotkey.ControlAlt, System.Windows.Input.Key.P, OpenPhone);
         // A click on the phone window while the phone is locked offers the laptop's fingerprint prompt.
-        _clicks = new ClickWatcher(() => IsOpen(_mirror) ? _mirror!.ProcessId : null,
+        _clicks = new ClickWatcher(() => _mirror is { } m && m.State == SupervisedState.Running ? m.ProcessId : null,
             () => Dispatcher.BeginInvoke(OnPhoneWindowClicked));
+        // Two-finger touchpad movement becomes a real finger drag on the phone (see TouchpadSwipe).
+        _swipe = new TouchpadSwipe { Sensitivity = _settings.SwipeSensitivity };
+        if (_settings.TouchpadSwipes) _clicks.Wheel = _swipe.OnWheel;
         if (!_hotkey.Registered) Log("Ctrl+Alt+P is taken by another program; use the tray icon.");
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {

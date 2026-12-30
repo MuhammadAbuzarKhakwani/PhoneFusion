@@ -20,6 +20,10 @@
             </intent-filter>
         </activity>
 
+        <!-- Measuring target for the delay experiment; started from the laptop over ADB. -->
+        <activity android:name=".LatencyActivity" android:exported="true"
+                  android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <!--
             Holds the control connection to the laptop and shows the persistent "session active" notice.
             Exported so the laptop can start it over ADB, but guarded by the DUMP permission, which the

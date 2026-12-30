@@ -16,3 +16,6 @@ android/local.properties
 
 # Experiment scratch
 experiments/**/tmp/
+
+# Alternate build folders used while an old copy of the app is still locked
+desktop/**/run*/

@@ -18,6 +18,8 @@ switch (args.FirstOrDefault())
     case "deadlock": RunDeadlock(); break;
     case "agent": await PhoneChecks.AgentAsync(args[1], int.Parse(args[2]), args[3], args.Length > 4 ? int.Parse(args[4]) : 4); break;
     case "link": await PhoneChecks.LinkAsync(int.Parse(args[1])); break;
+    case "swipe": SwipeProbe.Run(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 500, args.Length > 4 ? int.Parse(args[4]) : 350); break;
+    case "latency":LatencyProbe.Run(args[1], args.Length > 2 ? int.Parse(args[2]) : 25, args.Length > 3 ? args[3] : args[1]); break;
     default: Console.WriteLine("usage: e10 | e11 | race | deadlock | e5-loopback [megabytes]"); break;
 }
 
