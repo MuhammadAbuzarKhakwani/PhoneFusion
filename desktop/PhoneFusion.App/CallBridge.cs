@@ -42,12 +42,23 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
 
     /// <summary>Close the microphone while the caller is speaking. Switch off when using headphones.</summary>
     public bool EchoGate { get; set; } = true;
-    /// <summary>Loudness of the caller above which the microphone is closed (16-bit scale).</summary>
-    public int GateLevel { get; set; } = 450;
+    /// <summary>How far above the line's own noise the caller must be before the microphone is closed (16-bit scale).</summary>
+    public int GateLevel { get; set; } = 250;
+    /// <summary>Strength at which the caller is played on the laptop (1 = as delivered by the phone).</summary>
+    public double PlaybackGain { get; set; } = 0.55;
 
     /// <summary>The phone started ringing.</summary>
     public event Action? Ringing;
     public bool InCall { get { lock (_gate) return _agent is not null; } }
+    /// <summary>
+    /// Whether the phone-side program file is in place. Starting before that ran a half-replaced file
+    /// once (it died with exit code 134 and had to be restarted).
+    /// </summary>
+    public Func<bool> Ready { get; set; } = () => true;
+    private int _carry = -1;        // a lone byte left over when a piece of sound ended mid-sample
+    private bool _primed;           // playback starts once a little sound has gathered, to ride out uneven arrival
+    private long _underruns;
+    private double _floor = 20000;  // the line's own noise level, learnt during the call
 
     public void Start() => _ = Task.Run(WatchAsync);
 
@@ -64,7 +75,14 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
                     var (_, text) = await supervisor.Adb.ShellAsync(device, "dumpsys telephony.registry | grep -m1 mCallState", TimeSpan.FromSeconds(5));
                     var at = text.IndexOf("mCallState=", StringComparison.Ordinal);
                     if (at >= 0 && at + 11 < text.Length && char.IsDigit(text[at + 11])) state = text[at + 11] - '0';
-                    if (state == 2 && !InCall) Begin(device);
+                    if (state == 2 && !InCall && Ready())
+                    {
+                        // A phone-side program left over from an earlier call (its laptop end died) would
+                        // record and play alongside the new one. Found during testing: two were running at
+                        // once and the sound on the laptop crackled.
+                        await supervisor.Adb.ShellAsync(device, "pkill -f 'agent.Main call'", TimeSpan.FromSeconds(5));
+                        Begin(device);
+                    }
                 }
                 if (state != 2 && InCall) End();
                 if (state == 1 && last != 1) Ringing?.Invoke();
@@ -87,7 +105,7 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
                 _incoming = new BufferedWaveProvider(Voice, TimeSpan.FromMilliseconds(600)) { DiscardOnBufferOverflow = true };
                 _speaker = new WaveOutEvent { BufferMilliseconds = 40, NumberOfBuffers = 3 };
                 _speaker.Init(_incoming);
-                _speaker.Play();
+                _primed = false; _carry = -1; _underruns = 0; _floor = 20000;
 
                 _agent = supervisor.StartDuplex("call", device,
                     $"CLASSPATH={PhoneFusion.Core.Engine.PhonePackages.AgentOnPhone} app_process / com.phonefusion.agent.Main call",
@@ -108,14 +126,42 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
 
     private void OnFromCall(ReadOnlyMemory<byte> bytes)
     {
-        var span = bytes.Span;
-        _incoming?.AddSamples(span.ToArray(), 0, span.Length);
-        Interlocked.Add(ref _fromCall, span.Length);
+        // Sound arrives in pieces of any length. A sample is two bytes; a piece that ends mid-sample must
+        // not shift every later sample by one byte (that turns speech into noise), so the odd byte waits
+        // for its partner.
+        var raw = bytes.Span;
+        var whole = new byte[raw.Length + 1];
+        var length = 0;
+        if (_carry >= 0) { whole[length++] = (byte)_carry; _carry = -1; }
+        raw.CopyTo(whole.AsSpan(length));
+        length += raw.Length;
+        if ((length & 1) == 1) _carry = whole[--length];
+        var span = whole.AsSpan(0, length);
+        // The phone hands the caller over very loud: 263 samples in 14 s were at the limit of the scale
+        // in a test capture, which is heard as crackling. Played back at a little over half strength.
+        for (var i = 0; i + 1 < length; i += 2)
+        {
+            var quieter = (short)((short)(whole[i] | whole[i + 1] << 8) * PlaybackGain);
+            whole[i] = (byte)quieter; whole[i + 1] = (byte)(quieter >> 8);
+        }
+        var incoming = _incoming;
+        if (incoming is null) return;
+        incoming.AddSamples(whole, 0, length);
+        Interlocked.Add(ref _fromCall, length);
+        // Play once 120 ms has gathered; if the store runs dry, gather again instead of stuttering.
+        if (!_primed && incoming.BufferedDuration.TotalMilliseconds >= 120) { _primed = true; try { _speaker?.Play(); } catch (Exception) { } }
+        else if (_primed && incoming.BufferedDuration.TotalMilliseconds < 5) { _primed = false; _underruns++; try { _speaker?.Pause(); } catch (Exception) { } }
         if (!EchoGate) return;
         double sum = 0;
         var count = 0;
         for (var i = 0; i + 1 < span.Length; i += 2) { var sample = (short)(span[i] | span[i + 1] << 8); sum += (double)sample * sample; count++; }
-        if (count > 0 && Math.Sqrt(sum / count) > GateLevel) Volatile.Write(ref _closedUntil, Environment.TickCount64 + 280);
+        if (count == 0) return;
+        // "The caller is speaking" cannot be a fixed loudness: the line is never silent (a steady 1000-2000
+        // was measured with nobody talking), and a fixed level kept the microphone closed 88% of a call.
+        // The quietest level heard recently is taken as the line's own noise; speech is well above it.
+        var level = Math.Sqrt(sum / count);
+        _floor = level < _floor ? level : Math.Min(_floor * 1.01 + 1, 20000); // drops at once, creeps up slowly
+        if (level > _floor * 2.5 + GateLevel) Volatile.Write(ref _closedUntil, Environment.TickCount64 + 250);
     }
 
     private void OnMicrophone(object? sender, WaveInEventArgs e)
@@ -141,7 +187,7 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
         {
             if (_agent is null) return;
             var seconds = (Environment.TickCount64 - _startedAt) / 1000.0;
-            log($"call ended after {seconds:0} s: heard {_fromCall / 2.0 / Rate:0} s from the caller, sent {_intoCall / 2.0 / Rate:0} s from the microphone" +
+            log($"call ended after {seconds:0} s ({_underruns} pauses for late sound): heard {_fromCall / 2.0 / Rate:0} s from the caller, sent {_intoCall / 2.0 / Rate:0} s from the microphone" +
                 (EchoGate ? $" ({_gated * 100.0 / Math.Max(1, _intoCall):0}% of it closed while the caller spoke)" : ""));
             Release();
         }

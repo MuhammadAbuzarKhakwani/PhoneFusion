@@ -108,7 +108,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 _touch.Log += Log;
                 if (_settings.CallsThroughLaptop)
                 {
-                    _calls = new CallBridge(_supervisor, () => _activeSerial, Log) { EchoGate = _settings.CallEchoGate };
+                    _calls = new CallBridge(_supervisor, () => _activeSerial, Log) { EchoGate = _settings.CallEchoGate, Ready = () => _touch?.Ready == true };
                     _calls.Ringing += () => { Log("the phone is ringing"); _tray?.Notify("Incoming call. Answer it in the phone window; the laptop's microphone and speakers take over."); };
                     _calls.Start();
                 }
