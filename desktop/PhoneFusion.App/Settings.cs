@@ -20,8 +20,13 @@ public sealed class Settings
     /// <summary>Connect to the phone over Wi-Fi once it has been set up over the cable.</summary>
     public bool Wireless { get; set; } = true;
     /// <summary>Where the phone was last reached over Wi-Fi, and which phone that is.</summary>
-    /// <summary>During a SIM call, use the laptop's microphone and speakers.</summary>
-    public bool CallsThroughLaptop { get; set; } = true;
+    /// <summary>
+    /// During a SIM call, use the laptop's microphone and speakers. Work in progress and off by default:
+    /// both directions are clear in a real call on the test phone, but echo is not solved on a laptop
+    /// whose sound driver offers no echo cancellation, and it depends on the phone's audio hardware.
+    /// While off, calls use the phone's own microphone and speaker as usual.
+    /// </summary>
+    public bool CallsThroughLaptop { get; set; }
     /// <summary>Close the laptop microphone while the caller speaks, so they do not hear themselves. Off for headphones.</summary>
     public bool CallEchoGate { get; set; } = true;
     /// <summary>Switch the phone's own microphone off while the laptop handles a call.</summary>
