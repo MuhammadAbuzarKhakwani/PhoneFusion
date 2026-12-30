@@ -43,12 +43,23 @@ public sealed class SessionSupervisor : IAsyncDisposable
 
     public SupervisedProcess? AdbServer => _adbServer;
 
+    /// <summary>What happened to every child during this run (starts, exit codes, restarts). Read by the dashboard.</summary>
+    public ProcessJournal Journal { get; } = new();
+
+    /// <summary>Windows' own count of the processes in the job: created, alive now, processor time used.</summary>
+    public JobAccounting? JobAccounting => _job.Query();
+
+    private int _startsHeldBack;
+    /// <summary>Engine starts that were made to wait for their turn (see <see cref="WaitForDeviceAsync"/>).</summary>
+    public int EngineStartsHeldBack => Volatile.Read(ref _startsHeldBack);
+
     public void Start()
     {
         if (_adbServer is not null) return;
         _adbServer = new SupervisedProcess("adb", () => Adb.ServerSpec, _job);
         _adbServer.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
         _adbServer.StateChanged += (p, state) => Log?.Invoke(p.Name, $"[supervisor] {state}");
+        Journal.Watch(_adbServer);
         _adbServer.Start();
         Log?.Invoke("supervisor", $"private ADB server on port {Adb.Port}");
         _deviceLoop = Task.Run(DeviceLoop);
@@ -82,6 +93,7 @@ public sealed class SessionSupervisor : IAsyncDisposable
             Log?.Invoke(p.Name, clean ? "[supervisor] closed by user" : "[supervisor] crash loop: giving up");
         };
         lock (_gate) _engines.Add(engine);
+        Journal.Watch(engine);
         engine.Start();
         return engine;
     }
@@ -106,6 +118,7 @@ public sealed class SessionSupervisor : IAsyncDisposable
         };
         stream.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
         lock (_gate) _engines.Add(stream);
+        Journal.Watch(stream);
         stream.Start();
         return stream;
     }
@@ -128,6 +141,7 @@ public sealed class SessionSupervisor : IAsyncDisposable
         };
         child.OutputLine += (p, line) => { if (line.StartsWith("[supervisor]")) Log?.Invoke(p.Name, line); else onLine(line); };
         lock (_gate) _engines.Add(child);
+        Journal.Watch(child);
         child.Start();
         return child;
     }
@@ -151,6 +165,7 @@ public sealed class SessionSupervisor : IAsyncDisposable
         };
         child.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
         lock (_gate) _engines.Add(child);
+        Journal.Watch(child);
         child.Start();
         return child;
     }
@@ -185,6 +200,7 @@ public sealed class SessionSupervisor : IAsyncDisposable
             if (_lastEngineStart is { } last)
             {
                 var wait = EngineStartSpacing - TimeSpan.FromMilliseconds(Environment.TickCount64 - last);
+                if (wait > TimeSpan.Zero) Interlocked.Increment(ref _startsHeldBack);
                 if (wait > TimeSpan.Zero) await Task.Delay(wait, token).ConfigureAwait(false);
             }
             _lastEngineStart = Environment.TickCount64;

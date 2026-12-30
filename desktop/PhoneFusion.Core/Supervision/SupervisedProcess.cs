@@ -14,6 +14,12 @@ public enum ExitHandling
 }
 
 /// <summary>
+/// One instance of a child has ended. <paramref name="StoppedByParent"/> is true when PhoneFusion ended it
+/// on purpose (a window closed, the app exiting), so its exit code says nothing about a fault.
+/// </summary>
+public sealed record ProcessExit(int ProcessId, int ExitCode, TimeSpan RanFor, bool StoppedByParent);
+
+/// <summary>
 /// One child process kept alive by the supervisor (OS1): started inside the job object, its output
 /// read through a pipe, its exit code recorded, and restarted according to a <see cref="RestartPolicy"/>.
 /// </summary>
@@ -32,6 +38,21 @@ public sealed class SupervisedProcess : IAsyncDisposable
     public SupervisedState State { get; private set; } = SupervisedState.Stopped;
     public int RestartCount { get; private set; }
     public int? LastExitCode { get; private set; }
+
+    // Figures for the dashboard. They are only ever added to, by the one loop that runs this child.
+    private long _earlierOutput, _earlierInput;
+    /// <summary>How many process instances have been started under this name (1 + restarts that got as far as starting).</summary>
+    public int StartCount { get; private set; }
+    /// <summary>When the current or latest instance started; null before the first start.</summary>
+    public DateTimeOffset? LastStartedAt { get; private set; }
+    /// <summary>The delay chosen before the most recent restart; null if it has never been restarted.</summary>
+    public TimeSpan? LastRestartDelay { get; private set; }
+    /// <summary>True when the parent holds a pipe to the child's standard input (commands or sound go down it).</summary>
+    public bool HasInputPipe { get; private set; }
+    /// <summary>Bytes read from the child's output pipe, over every instance.</summary>
+    public long OutputBytes { get { lock (_gate) return _earlierOutput + (_current?.OutputBytes ?? 0); } }
+    /// <summary>Bytes written to the child's input pipe, over every instance.</summary>
+    public long InputBytes { get { lock (_gate) return _earlierInput + (_current?.InputBytes ?? 0); } }
     /// <summary>
     /// Awaited before every start. Lets a restart wait for a precondition (for an engine process: the
     /// phone being connected again) instead of failing repeatedly and being judged a crash loop.
@@ -51,6 +72,10 @@ public sealed class SupervisedProcess : IAsyncDisposable
     public event Action<SupervisedProcess, int>? Started;
     /// <summary>Raised when the process ended and will not be restarted. True means a clean exit.</summary>
     public event Action<SupervisedProcess, bool>? Ended;
+    /// <summary>Raised each time an instance has exited, whatever happens next.</summary>
+    public event Action<SupervisedProcess, ProcessExit>? Exited;
+    /// <summary>Raised when a restart has been scheduled, with the delay before it.</summary>
+    public event Action<SupervisedProcess, TimeSpan>? RestartScheduled;
 
     /// <param name="spec">Called before every start, so a restart can pick up changed arguments.</param>
     public SupervisedProcess(string name, Func<ProcessSpec> spec, JobObject job,
@@ -121,14 +146,23 @@ public sealed class SupervisedProcess : IAsyncDisposable
             }
 
             lock (_gate) _current = child;
+            StartCount++;
+            LastStartedAt = child.StartedAt;
+            HasInputPipe = child.Input is not null;
             SetState(SupervisedState.Running);
             Started?.Invoke(this, child.Id);
 
             var exitCode = await child.Exited.ConfigureAwait(false);
             var ranFor = DateTimeOffset.UtcNow - child.StartedAt;
-            lock (_gate) _current = null;
+            lock (_gate)
+            {
+                _current = null;
+                _earlierOutput += child.OutputBytes;
+                _earlierInput += child.InputBytes;
+            }
             child.Dispose();
             LastExitCode = exitCode;
+            Exited?.Invoke(this, new ProcessExit(child.Id, exitCode, ranFor, token.IsCancellationRequested));
             OutputLine?.Invoke(this, $"[supervisor] exited with code {exitCode} after {ranFor.TotalSeconds:0.0} s");
 
             if (token.IsCancellationRequested) break;
@@ -153,6 +187,8 @@ public sealed class SupervisedProcess : IAsyncDisposable
             return false;
         }
         RestartCount++;
+        LastRestartDelay = delay.Value;
+        RestartScheduled?.Invoke(this, delay.Value);
         SetState(SupervisedState.Backoff);
         try { await Task.Delay(delay.Value, token).ConfigureAwait(false); }
         catch (OperationCanceledException) { SetState(SupervisedState.Stopped); return false; }

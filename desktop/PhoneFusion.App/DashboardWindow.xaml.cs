@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using PhoneFusion.Core.Concepts;
 using PhoneFusion.Protocol.V1;
 // Windows Forms (referenced for the tray icon) has types with the same names; these are the WPF ones.
 using Brush = System.Windows.Media.Brush;
@@ -17,6 +18,11 @@ namespace PhoneFusion.App;
 /// The live dashboard (F17). It only displays: samples arrive from the statistics agent (OS2) and
 /// frame-rate figures from the engine's log. Closing it hides it, and the app stops the agent while
 /// it is hidden so the phone pays nothing for a dashboard nobody is looking at.
+///
+/// Below the phone's figures it shows the laptop's side of the session: PhoneFusion's own child
+/// processes, read from the supervisor and from Windows. Panels that rest on an operating-system
+/// concept carry a link to the page of the concepts window that explains it and names the lab it
+/// matches. The links are footnotes; nothing on the dashboard is there to stand for a lab.
 /// </summary>
 public partial class DashboardWindow : Window
 {
@@ -28,10 +34,66 @@ public partial class DashboardWindow : Window
     public sealed record CoreRow(string Name, double BarWidth, string Figure, string Tip);
     public sealed record ProcessRow(string Name, uint Pid, float CpuPercent, ulong MemoryMb, string State, int Priority, int Nice, string Group);
 
+    private OsLive? _live;
+    private Action<string>? _openConcept;
+    private readonly System.Windows.Threading.DispatcherTimer _laptopRefresh = new() { Interval = TimeSpan.FromSeconds(1) };
+    private IReadOnlyList<GroupShare> _groups = [];
+
+    /// <summary>The newest sample shown; the concepts window reads the same one, so the two always agree.</summary>
+    public StatsSample? LastSample => _previous;
+
     public DashboardWindow()
     {
         InitializeComponent();
         ApplyTheme();
+        _laptopRefresh.Tick += (_, _) => ShowLaptopSide();
+        IsVisibleChanged += (_, e) => { if ((bool)e.NewValue && _live is not null) { ShowLaptopSide(); _laptopRefresh.Start(); } else _laptopRefresh.Stop(); };
+    }
+
+    /// <summary>
+    /// Connects the laptop-side panel to the running supervisor and the concept links to the concepts
+    /// window. Until this is called the panel stays hidden and the links do nothing.
+    /// </summary>
+    public void Attach(OsLive live, Action<string> openConcept)
+    {
+        _live = live;
+        _openConcept = openConcept;
+        PreviewBanner.Visibility = live.PreviewNotice is null ? Visibility.Collapsed : Visibility.Visible;
+        PreviewText.Text = live.PreviewNotice ?? "";
+        LaptopCard.Visibility = Visibility.Visible;
+        ShowLaptopSide();
+        if (IsVisible) _laptopRefresh.Start();
+    }
+
+    private void OnConceptLink(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Documents.Hyperlink { Tag: string id }) _openConcept?.Invoke(id);
+    }
+
+    private void ShowLaptopSide()
+    {
+        if (_live is null) return;
+        var children = _live.Children();
+        ChildrenHost.Content = OsViews.ChildrenTable(this, children, withPipes: true);
+        JobText.Text = OsViews.JobText(_live.Job());
+        if (_live.Journal is { } journal)
+        {
+            var latest = journal.Recent.LastOrDefault(ev => ev.Kind is Core.Supervision.ProcessEventKind.Exited or Core.Supervision.ProcessEventKind.GaveUp);
+            EventsText.Text = $"Children this run: {journal.Starts} started, {journal.UnexpectedExits} ended unexpectedly, {journal.Restarts} restarts scheduled." +
+                              (latest is null ? "" : $" Latest: {latest.Name}, {latest.Describe()}, at {latest.At:HH:mm:ss}.");
+        }
+        else EventsText.Text = "";
+    }
+
+    private void OnGroupChartResized(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) DrawGroups();
+    }
+
+    private void DrawGroups()
+    {
+        if (_groups.Count == 0) { GroupChartHost.Content = null; return; }
+        GroupChartHost.Content = OsViews.GroupChart(this, _groups, Math.Max(360, Math.Min(760, GroupChartHost.ActualWidth)));
     }
 
     /// <summary>Dark mode uses the palette's own dark steps, chosen for the dark surface, not an inverted light theme.</summary>
@@ -112,6 +174,9 @@ public partial class DashboardWindow : Window
         ProcessGrid.ItemsSource = rows;
         if (selected is not null) ProcessGrid.SelectedItem = rows.FirstOrDefault(r => r.Pid == selected);
         ProcessTitle.Text = $"Busiest processes ({rows.Count} shown)";
+        GroupTitle.Text = $"Processor time by Android scheduling group (the {rows.Count} busiest processes, % of one core)";
+        _groups = SchedulingGroups.Summarise(s.Processes);
+        DrawGroups();
 
         _cpuHistory.Add(overall);
         if (_cpuHistory.Count > History) _cpuHistory.RemoveAt(0);

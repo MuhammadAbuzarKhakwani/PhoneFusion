@@ -37,6 +37,15 @@ public sealed class ChildProcess : IDisposable
     /// <summary>The child's standard input, when it was started with <see cref="ProcessSpec.StdinPipe"/>.</summary>
     public Stream? Input { get; private set; }
 
+    private long _outputBytes;
+    private CountingStream? _counted;
+
+    /// <summary>Bytes this process has written into its output pipe and the parent has read so far.</summary>
+    public long OutputBytes => Interlocked.Read(ref _outputBytes);
+
+    /// <summary>Bytes the parent has written into this process's input pipe so far (0 when it has none).</summary>
+    public long InputBytes => _counted?.Written ?? 0;
+
     /// <summary>Completes with the exit code when the process has ended and its output is drained.</summary>
     public Task<int> Exited => _exit;
 
@@ -48,7 +57,11 @@ public sealed class ChildProcess : IDisposable
         // Both of these block for the life of the child, so each gets a dedicated thread. Parking them
         // on the shared thread pool would starve timers and network callbacks (heartbeats among them).
         _pump = Task.Factory.StartNew(
-            () => { if (onBytes is null) PumpOutput(outputRead, onLine); else PumpBytes(outputRead, onBytes); },
+            () =>
+            {
+                var counted = new CountingStream(new FileStream(outputRead, FileAccess.Read, onBytes is null ? 4096 : 1, isAsync: false), read: n => Interlocked.Add(ref _outputBytes, n));
+                if (onBytes is null) PumpOutput(counted, onLine); else PumpBytes(counted, onBytes);
+            },
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         var exitCode = Task.Factory.StartNew(() =>
         {
@@ -165,7 +178,8 @@ public sealed class ChildProcess : IDisposable
             throw;
         }
         var child = new ChildProcess(info.hProcess, info.dwProcessId, read, onOutputLine, onOutputBytes);
-        if (inputWrite is not null) child.Input = new FileStream(inputWrite, FileAccess.Write, 1, isAsync: false);
+        // The parent's writes go straight through; the wrapper only adds them up for the dashboard.
+        if (inputWrite is not null) child.Input = child._counted = new CountingStream(new FileStream(inputWrite, FileAccess.Write, 1, isAsync: false));
         Win32.ResumeThread(info.hThread);
         Win32.CloseHandle(info.hThread);
         return child;
@@ -207,9 +221,9 @@ public sealed class ChildProcess : IDisposable
     public (ulong Read, ulong Written) GetIoBytes() =>
         Win32.GetProcessIoCounters(_process, out var c) ? (c.ReadTransferCount, c.WriteTransferCount) : (0, 0);
 
-    private static void PumpOutput(SafeFileHandle read, Action<string>? onLine)
+    private static void PumpOutput(Stream source, Action<string>? onLine)
     {
-        using var stream = new FileStream(read, FileAccess.Read, 4096, isAsync: false);
+        using var stream = source;
         using var reader = new StreamReader(stream, Encoding.UTF8);
         try
         {
@@ -221,9 +235,9 @@ public sealed class ChildProcess : IDisposable
         catch (IOException) { /* pipe broken: the child has gone */ }
     }
 
-    private static void PumpBytes(SafeFileHandle read, Action<ReadOnlyMemory<byte>> onBytes)
+    private static void PumpBytes(Stream source, Action<ReadOnlyMemory<byte>> onBytes)
     {
-        using var stream = new FileStream(read, FileAccess.Read, 1, isAsync: false);
+        using var stream = source;
         var buffer = new byte[64 * 1024];
         try
         {
@@ -279,5 +293,58 @@ public sealed class ChildProcess : IDisposable
         // Wait for the exit task before closing the handle it is waiting on.
         if (!_exit.IsCompleted) { Win32.TerminateProcess(handle, 1); _exit.Wait(TimeSpan.FromSeconds(5)); }
         Win32.CloseHandle(handle);
+    }
+}
+
+/// <summary>
+/// Passes every read and write straight to another stream and adds up the bytes. It exists so the
+/// dashboard can show how much really went through each pipe; it changes nothing about the transfer.
+/// </summary>
+internal sealed class CountingStream(Stream inner, Action<int>? read = null) : Stream
+{
+    private long _written;
+
+    public long Written => Interlocked.Read(ref _written);
+
+    public override bool CanRead => inner.CanRead;
+    public override bool CanSeek => false;
+    public override bool CanWrite => inner.CanWrite;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        var n = inner.Read(buffer, offset, count);
+        if (n > 0) read?.Invoke(n);
+        return n;
+    }
+
+    public override int Read(Span<byte> buffer)
+    {
+        var n = inner.Read(buffer);
+        if (n > 0) read?.Invoke(n);
+        return n;
+    }
+
+    public override void Write(byte[] buffer, int offset, int count)
+    {
+        inner.Write(buffer, offset, count);
+        Interlocked.Add(ref _written, count);
+    }
+
+    public override void Write(ReadOnlySpan<byte> buffer)
+    {
+        inner.Write(buffer);
+        Interlocked.Add(ref _written, buffer.Length);
+    }
+
+    public override void Flush() => inner.Flush();
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) inner.Dispose();
+        base.Dispose(disposing);
     }
 }

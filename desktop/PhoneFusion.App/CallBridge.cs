@@ -116,9 +116,19 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
                 _primed = false; _carry = -1; _underruns = 0; _skips = 0; _floor = 20000;
                 _lastPieceAt = 0; _windowStart = 0; _windowBytes = 0; _windowClipped = 0; _windowSum = 0; _worstGap = 0; _micSum = 0; _micBytes = 0; _micGated = 0;
 
-                _agent = supervisor.StartDuplex("call", device,
+                // Both directions travel as text, one Base64 line per 20 ms. Raw sound cannot pass through
+                // the debugging tool on Windows unharmed: going in, the byte 0x1A ends the input; coming
+                // out, an extra byte is inserted after every line-feed byte, which shifts every later
+                // sample and turns speech into noise. That second fault was the crackling heard in the
+                // first real calls; a loop test (send a known signal, get it back, compare) showed 0.67%
+                // extra bytes and almost no sample intact, and 320,000 of 320,000 intact as text.
+                _agent = supervisor.StartInteractive("call", device,
                     $"CLASSPATH={PhoneFusion.Core.Engine.PhonePackages.AgentOnPhone} app_process / com.phonefusion.agent.Main call{(MutePhoneMicrophone ? " mute-mic" : "")}",
-                    OnFromCall);
+                    line =>
+                    {
+                        try { OnFromCall(Convert.FromBase64String(line.Trim())); }
+                        catch (FormatException) { /* a line of text that is not sound */ }
+                    });
 
                 _microphone = new WaveInEvent { WaveFormat = Voice, BufferMilliseconds = 20 };
                 _microphone.DataAvailable += OnMicrophone;

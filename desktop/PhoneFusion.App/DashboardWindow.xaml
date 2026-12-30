@@ -35,6 +35,12 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Margin" Value="0,2,0,0"/>
         </Style>
+        <!-- A link from a panel to the page in the concepts window that explains it. Quiet on purpose:
+             the figures are the content, the link is a footnote. -->
+        <Style x:Key="ConceptLink" TargetType="Hyperlink">
+            <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+            <EventSetter Event="Click" Handler="OnConceptLink"/>
+        </Style>
         <Style x:Key="Title" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -44,6 +50,11 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="10">
+            <!-- Shown only by the layout preview, never by the product. -->
+            <Border x:Name="PreviewBanner" Visibility="Collapsed" BorderBrush="{DynamicResource Ink}" BorderThickness="1"
+                    CornerRadius="6" Padding="12,6" Margin="6,0,6,8">
+                <TextBlock x:Name="PreviewText" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </Border>
             <DockPanel Margin="6,4,6,6">
                 <TextBlock x:Name="LinkText" DockPanel.Dock="Right" Style="{StaticResource Label}" VerticalAlignment="Center"/>
                 <TextBlock x:Name="DeviceText" FontSize="18" FontWeight="SemiBold" Text="Waiting for the phone"/>
@@ -165,6 +176,10 @@
                             </StackPanel>
                         </UniformGrid>
                         <TextBlock x:Name="SwapText" Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,6,0,0" TextWrapping="Wrap">
+                            Read from /proc/meminfo on the phone.
+                            <Hyperlink Style="{StaticResource ConceptLink}" Tag="kernel">Why an agent is needed to read it (Labs 1 to 3)</Hyperlink>
+                        </TextBlock>
                     </StackPanel>
                 </Border>
 
@@ -179,12 +194,23 @@
                         </UniformGrid>
                         <TextBlock x:Name="PressureNote" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"
                                    Text="This phone keeps its pressure figures to the system itself; even the debugging shell is refused."/>
+                        <TextBlock Style="{StaticResource Label}" Margin="0,6,0,0" TextWrapping="Wrap">
+                            <Hyperlink Style="{StaticResource ConceptLink}" Tag="kernel">Protection and kernel interfaces (Lab 3)</Hyperlink>
+                        </TextBlock>
                     </StackPanel>
                 </Border>
             </Grid>
 
             <Border Style="{StaticResource Card}">
                 <StackPanel>
+                    <!-- One measure (processor time) across a few named groups: bars on one axis, one colour, no legend. -->
+                    <TextBlock x:Name="GroupTitle" Style="{StaticResource Title}" Text="Processor time by Android scheduling group"/>
+                    <ContentControl x:Name="GroupChartHost" SizeChanged="OnGroupChartResized"/>
+                    <TextBlock Style="{StaticResource Label}" Margin="0,0,0,16" TextWrapping="Wrap">
+                        Android sorts every process into a group and gives the groups different shares of the processor: the app on screen is top-app,
+                        work the user cannot see is background. The group is read from /proc/&lt;pid&gt;/cpuset.
+                        <Hyperlink Style="{StaticResource ConceptLink}" Tag="phone-scheduler">CPU scheduling, observed (Labs 5 and 6)</Hyperlink>
+                    </TextBlock>
                     <TextBlock x:Name="ProcessTitle" Style="{StaticResource Title}" Text="Busiest processes"/>
                     <DataGrid x:Name="ProcessGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
                               GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Grid}"
@@ -212,8 +238,28 @@
                     </DataGrid>
                 </StackPanel>
             </Border>
-            <TextBlock Style="{StaticResource Label}" Margin="8,2,8,8" TextWrapping="Wrap"
-                       Text="Figures come from the phone's kernel through an agent running as the debugging shell user. An ordinary app is not allowed to read them."/>
+            <TextBlock Style="{StaticResource Label}" Margin="8,2,8,10" TextWrapping="Wrap"
+                       Text="Everything above comes from the phone's kernel through an agent running as the debugging shell user. An ordinary app is not allowed to read it."/>
+
+            <!-- The laptop's side of the same session: PhoneFusion's own child processes and the pipes to them. -->
+            <Border x:Name="LaptopCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Title}" Text="On this laptop: the processes PhoneFusion runs for this session"/>
+                    <ContentControl x:Name="ChildrenHost"/>
+                    <TextBlock x:Name="JobText" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="EventsText" FontSize="12.5" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap">
+                        Read from PhoneFusion's supervisor and from Windows, once a second. Pipe figures are totals since PhoneFusion started.
+                        <Hyperlink Style="{StaticResource ConceptLink}" Tag="processes">Processes (Lab 4)</Hyperlink>
+                        <Run Text="  "/>
+                        <Hyperlink Style="{StaticResource ConceptLink}" Tag="pipes">Pipes (Lab 3)</Hyperlink>
+                        <Run Text="  "/>
+                        <Hyperlink Style="{StaticResource ConceptLink}" Tag="liveness">Restarts and time limits (no lab)</Hyperlink>
+                        <Run Text="  "/>
+                        <Hyperlink Style="{StaticResource ConceptLink}" Tag="overview">Every lab and where it appears</Hyperlink>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Window>

@@ -45,8 +45,26 @@ public sealed class Adb
         Environment = Environment,
     };
 
-    public Task<(int ExitCode, string Output)> RunAsync(TimeSpan timeout, params string[] arguments) =>
-        ChildProcess.RunAsync(new ProcessSpec(_paths.Adb, arguments) { Environment = Environment }, _job, timeout);
+    private long _commands, _timedOut;
+
+    /// <summary>Short ADB commands run so far. Each one is a child process created, waited for and collected.</summary>
+    public long CommandsRun => Interlocked.Read(ref _commands);
+    /// <summary>Commands that did not finish in their time limit and were ended by PhoneFusion.</summary>
+    public long CommandsTimedOut => Interlocked.Read(ref _timedOut);
+
+    public async Task<(int ExitCode, string Output)> RunAsync(TimeSpan timeout, params string[] arguments)
+    {
+        Interlocked.Increment(ref _commands);
+        try
+        {
+            return await ChildProcess.RunAsync(new ProcessSpec(_paths.Adb, arguments) { Environment = Environment }, _job, timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Interlocked.Increment(ref _timedOut);
+            throw;
+        }
+    }
 
     public Task<(int ExitCode, string Output)> ShellAsync(string serial, string command, TimeSpan? timeout = null) =>
         RunAsync(timeout ?? TimeSpan.FromSeconds(10), "-s", serial, "shell", command);

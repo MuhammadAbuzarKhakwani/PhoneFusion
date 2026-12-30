@@ -5,8 +5,9 @@ using PhoneFusion.Transfer.Sync;
 namespace PhoneFusion.Transfer;
 
 /// <summary>
-/// Short, repeatable demonstrations of the synchronisation and deadlock mechanisms the product relies
-/// on. They run the product's own classes; the dashboard's "OS concepts" window shows their results.
+/// Short, repeatable runs of the transfer library's synchronisation, deadlock and cache code on
+/// prepared input. The "OS concepts" window shows their results under the heading "Replay": the
+/// running app does not call this library yet, so these are not figures from the live product.
 /// </summary>
 public static class Demos
 {

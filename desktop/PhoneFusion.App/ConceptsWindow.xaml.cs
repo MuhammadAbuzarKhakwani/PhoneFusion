@@ -1,8 +1,9 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using System.Windows.Threading;
+using PhoneFusion.Core.Concepts;
+using PhoneFusion.Core.Native;
 using PhoneFusion.Core.Supervision;
 using PhoneFusion.Transfer;
 using PhoneFusion.Transfer.Scheduling;
@@ -12,91 +13,124 @@ using C = System.Windows.Controls;
 namespace PhoneFusion.App;
 
 /// <summary>
-/// Shows where each operating-system concept from the course lives in PhoneFusion. Every page has the
-/// same four parts: the problem, the concept, where the product uses it, and evidence produced by the
-/// product's own code while you watch (not a description of it).
+/// Shows which operating-system concepts PhoneFusion uses, and how far each one reaches.
+///
+/// Every page is told in the same order: the problem, the concept, what PhoneFusion does about it,
+/// where that code is, the evidence, and the lab it matches. The text comes from
+/// <see cref="OsCatalogue"/>; this class only adds the evidence.
+///
+/// The rule for evidence: a block is headed "Live" only if its figures are read from the running
+/// product at that moment. Code that exists but is not reached by the running app (the file-transfer
+/// scheduler, the hand-built buffers, the lock manager, the cache) is shown as a replay and headed so.
+/// An earlier version of this window presented those as parts of the live product; they are not yet.
 /// </summary>
 public partial class ConceptsWindow : Window
 {
-    public sealed record Concept(string Title, string Lab, string Problem, string Idea, string Use, Func<UIElement> Evidence);
+    public sealed record Entry(string Id, string Title, string Sub);
 
-    private readonly SessionSupervisor? _supervisor;
+    private const string Overview = "overview";
+
+    private OsLive _live;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private Action? _onTick;
 
-    public ConceptsWindow(SessionSupervisor? supervisor)
+    public ConceptsWindow(SessionSupervisor? supervisor) : this(OsLive.From(supervisor)) { }
+
+    public ConceptsWindow(OsLive live)
     {
         Theme.Apply(this);
         InitializeComponent();
-        _supervisor = supervisor;
+        _live = live;
         _refresh.Tick += (_, _) => _onTick?.Invoke();
         IsVisibleChanged += (_, e) => { if ((bool)e.NewValue) _refresh.Start(); else _refresh.Stop(); };
 
-        ConceptList.ItemsSource = new List<Concept>
-        {
-            new("CPU scheduling", "Labs 5 and 6",
-                "Someone drops a 2 GB video on the phone window, then a one-page document they need right now. If files are sent in the order they were dropped, the document waits behind the video: the convoy effect.",
-                "A scheduler chooses which waiting job gets the processor next. Different algorithms trade average waiting time against response time, fairness and the number of context switches.",
-                "The file channel has a real scheduler. A file is the process, its size is the burst time, the link is the CPU, and one chunk is one time unit. Decisions are made at chunk boundaries, so pre-emption never wastes data already on the wire. The algorithm is interchangeable; the product ships with priority and ageing.",
-                SchedulingEvidence),
-            new("Process creation and management", "Lab 4",
-                "PhoneFusion runs other programs (the mirroring engine and ADB). If PhoneFusion crashed and they kept running, they would be orphans holding the phone; if one of them died quietly, the window would simply freeze.",
-                "A parent creates child processes, learns their PIDs, waits for them and reads their exit status. A child whose parent has gone is an orphan; one that has exited but not been collected is a zombie.",
-                "The session supervisor creates each child suspended, places it in a Windows job object, then lets it run, so no child can outlive the parent. It waits on every child, records the exit code, and restarts it with a growing delay; after five failures in a minute it stops and reports instead of looping.",
-                ProcessEvidence),
-            new("Threads, race conditions and mutual exclusion", "Lab 7",
-                "Reading, hashing and sending a file happen on different threads that share counters and queues. Two threads updating the same value at once lose updates, exactly as in the lab's bank-balance example.",
-                "A critical section is code that only one thread may run at a time. A mutex enforces that. Without it the read-increment-write steps of two threads interleave and one update overwrites the other.",
-                "Every shared structure in the transfer engine is guarded: the scheduler's job table, the buffer pool's free list, the bounded buffers. The demonstration below runs the same counter with and without the lock.",
-                RaceEvidence),
-            new("Semaphores, monitors and the bounded buffer", "Lab 10",
-                "The disk can read far faster than Wi-Fi can send. Without a limit, the reader would load the whole file into memory while the sender falls behind.",
-                "A bounded buffer makes a producer wait when it is full and a consumer wait when it is empty. It can be built from two counting semaphores and a mutex, or as a monitor with a condition variable. The lab's readers-writers problem uses the same tools.",
-                "The transfer pipeline has three stages (read, hash, send) joined by bounded buffers the project implements both ways. A slow link fills the last buffer, which blocks the hasher, which blocks the reader: back-pressure. The list of trusted devices uses a readers-writer lock, since every connection reads it and pairing rarely writes it.",
-                BufferEvidence),
-            new("Deadlock: prevention, detection and recovery", "Labs 7 and 9",
-                "Laptop and phone can each start an operation on the other at the same moment, and each needs two locks. Taken in opposite orders, both wait for ever.",
-                "Deadlock needs four conditions at once: mutual exclusion, hold and wait, no pre-emption and circular wait. Break one and it cannot happen. Otherwise it can be detected as a cycle in the wait-for graph and recovered from by choosing a victim.",
-                "Prevention: every lock has a rank and may only be taken in increasing rank, which makes circular wait impossible. Detection: in debug builds the lock manager keeps the wait-for graph; a thread about to close a cycle is chosen as the victim and backs off. A tie-break on device identifiers settles simultaneous two-way requests.",
-                DeadlockEvidence),
-            new("Memory management: fixed pools and replacement", "Lab 11 and course theory",
-                "Sending a file in 1 MB chunks by allocating a new buffer each time creates gigabytes of garbage and long pauses. Separately, a cache of remote file blocks is smaller than the files, so something must be evicted.",
-                "Lab 11 showed how variable-size allocation leaves holes and external fragmentation. Equal-size blocks avoid it entirely, which is also the idea behind paging. When memory is full a replacement policy decides what to evict: FIFO, least recently used, or Clock (second chance).",
-                "Chunk memory comes from a fixed pool of equal buffers that are reused, so there is no fragmentation and a full pool makes the producer wait. The block cache has three replacement policies behind one interface; the same code runs in the live cache and in the comparison below.",
-                MemoryEvidence),
-            new("Protection, privilege and kernel interfaces", "Labs 1 and 3",
-                "A dashboard needs the phone's per-core processor time and process table, and mirroring needs to inject touches into other apps. Android lets an ordinary app do neither.",
-                "The kernel protects resources by identity: each app runs under its own user ID, as file permissions did in Lab 3. Kernel information is exposed as files under /proc, and access to them is a permission decision.",
-                "PhoneFusion's statistics agent is started as the debugging shell user, which may read what apps may not. Even so, the test phone refuses its pressure files to the shell: the dashboard reports 'not allowed' rather than a false zero. The phone app has a screen that attempts the same reads as an app and shows each refusal.",
-                ProtectionEvidence),
-        };
+        var entries = new List<Entry> { new(Overview, "Overview: every lab, and where it appears", "Start here") };
+        entries.AddRange(OsCatalogue.All.Select(c => new Entry(c.Id, c.Title, $"{c.StatusLabel} · {c.LabLabel}")));
+        ConceptList.ItemsSource = entries;
+        ShowPreviewNotice();
         ConceptList.SelectedIndex = 0;
+    }
+
+    /// <summary>Gives the window fuller sources once the app has them (the link, the agent's samples). Redraws the open page.</summary>
+    public void Use(OsLive live)
+    {
+        if (ReferenceEquals(_live, live)) return;
+        _live = live;
+        ShowPreviewNotice();
+        OnConceptChosen(this, null);
+    }
+
+    /// <summary>Opens the page for one concept; used by the links on the dashboard.</summary>
+    public void ShowConcept(string id)
+    {
+        var entry = ((List<Entry>)ConceptList.ItemsSource).FirstOrDefault(e => e.Id == id);
+        if (entry is not null) ConceptList.SelectedItem = entry;
+    }
+
+    private void ShowPreviewNotice()
+    {
+        PreviewBanner.Visibility = _live.PreviewNotice is null ? Visibility.Collapsed : Visibility.Visible;
+        PreviewText.Text = _live.PreviewNotice ?? "";
     }
 
     // ---------- page layout ----------
 
-    private void OnConceptChosen(object sender, C.SelectionChangedEventArgs e)
+    private void OnConceptChosen(object sender, C.SelectionChangedEventArgs? e)
     {
-        if (ConceptList.SelectedItem is not Concept c) return;
+        if (ConceptList.SelectedItem is not Entry entry) return;
         _onTick = null;
         Body.Children.Clear();
-        Body.Children.Add(new C.TextBlock { Text = c.Title, FontSize = 22, FontWeight = FontWeights.SemiBold });
-        Body.Children.Add(new C.TextBlock { Text = "Covered in " + c.Lab, FontSize = 12, Foreground = Ink2, Margin = new Thickness(0, 2, 0, 12) });
+        if (entry.Id == Overview) { BuildOverview(); return; }
+
+        var c = OsCatalogue.Find(entry.Id);
+        Body.Children.Add(new C.TextBlock { Text = c.Title, FontSize = 22, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        Body.Children.Add(StatusLine(c));
         Body.Children.Add(Section("The problem", c.Problem));
         Body.Children.Add(Section("The operating-system concept", c.Idea));
-        Body.Children.Add(Section("Where PhoneFusion uses it", c.Use));
-        Body.Children.Add(new C.TextBlock { Text = "See it", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 8) });
-        Body.Children.Add(c.Evidence());
+        Body.Children.Add(Section(c.Status == ConceptStatus.Live ? "What PhoneFusion does" : "What has been built, and how far it reaches", c.Solution));
+        Body.Children.Add(FilesSection(c.Files));
+        Body.Children.Add(new C.TextBlock { Text = "Evidence", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
+        Body.Children.Add(EvidenceFor(c.Id));
+        Body.Children.Add(Section("The lab it matches: " + c.LabLabel, c.LabNote, top: 8));
     }
 
     private Brush Ink2 => (Brush)FindResource("Ink2");
     private Brush Res(string key) => (Brush)FindResource(key);
 
-    private UIElement Section(string heading, string text)
+    private UIElement StatusLine(OsConcept c)
     {
-        var panel = new C.StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var text = c.Status == ConceptStatus.Live
+            ? "In use now: the running app depends on this."
+            : "Replay only: written and tested, but nothing in the running app calls it yet.";
+        var row = new C.StackPanel { Orientation = C.Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14) };
+        row.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Width = 9, Height = 9, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 7, 0),
+            Fill = c.Status == ConceptStatus.Live ? Res("Good") : System.Windows.Media.Brushes.Transparent,
+            Stroke = c.Status == ConceptStatus.Live ? null : Ink2, StrokeThickness = 1.5,
+        });
+        row.Children.Add(new C.TextBlock { Text = text, FontSize = 12.5 });
+        row.Children.Add(new C.TextBlock { Text = "   " + c.LabLabel, FontSize = 12.5, Foreground = Ink2 });
+        return row;
+    }
+
+    private UIElement Section(string heading, string text, double top = 0)
+    {
+        var panel = new C.StackPanel { Margin = new Thickness(0, top, 0, 10) };
         panel.Children.Add(new C.TextBlock { Text = heading, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2 });
         panel.Children.Add(new C.TextBlock { Text = text, FontSize = 13.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), LineHeight = 20 });
+        return panel;
+    }
+
+    private UIElement FilesSection(IReadOnlyList<string> files)
+    {
+        var panel = new C.StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        panel.Children.Add(new C.TextBlock { Text = "Where it is in the code", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2 });
+        panel.Children.Add(new C.TextBlock
+        {
+            Text = string.Join("\n", files), FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 12.5,
+            Margin = new Thickness(0, 3, 0, 0), LineHeight = 18, TextWrapping = TextWrapping.Wrap,
+        });
         return panel;
     }
 
@@ -107,47 +141,379 @@ public partial class ConceptsWindow : Window
         return button;
     }
 
-    /// <summary>A plain table: text in the system inks, right-aligned numbers, hairline rules.</summary>
-    private UIElement Table(IReadOnlyList<string> headers, IEnumerable<IReadOnlyList<string>> rows, int highlightRow = -1)
+    private UIElement Table(IReadOnlyList<string> headers, IEnumerable<IReadOnlyList<string>> rows, int highlightRow = -1, int leftColumns = 1, double wrapWidth = 0, IReadOnlyList<double>? wrapWidths = null) =>
+        OsViews.Table(this, headers, rows, highlightRow, leftColumns, wrapWidth, wrapWidths);
+    private C.TextBlock Note(string text) => OsViews.Note(this, text);
+    private C.TextBlock Line(string text) => OsViews.Line(this, text);
+    private UIElement Kind(EvidenceKind kind, string what) => OsViews.KindHeader(this, kind, what);
+
+    private UIElement EvidenceFor(string id) => id switch
     {
-        var grid = new C.Grid { Margin = new Thickness(0, 0, 0, 12), HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
-        for (var c = 0; c < headers.Count; c++) grid.ColumnDefinitions.Add(new C.ColumnDefinition { Width = GridLength.Auto });
-        void Row(IReadOnlyList<string> cells, int r, bool header, bool highlight)
-        {
-            grid.RowDefinitions.Add(new C.RowDefinition());
-            for (var c = 0; c < cells.Count; c++)
-            {
-                var cell = new C.Border
-                {
-                    BorderBrush = Res("Grid"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(c == 0 ? 0 : 14, 5, 4, 5),
-                    Child = new C.TextBlock
-                    {
-                        Text = cells[c], FontSize = 12.5, TextAlignment = c == 0 ? TextAlignment.Left : TextAlignment.Right,
-                        Foreground = header ? Ink2 : Res("Ink"), FontWeight = highlight ? FontWeights.SemiBold : FontWeights.Normal,
-                    },
-                };
-                C.Grid.SetRow(cell, r); C.Grid.SetColumn(cell, c);
-                grid.Children.Add(cell);
-            }
-        }
-        Row(headers, 0, true, false);
-        var index = 0;
-        foreach (var row in rows) { Row(row, index + 1, false, index == highlightRow); index++; }
-        return grid;
+        "processes" => ProcessEvidence(),
+        "pipes" => PipeEvidence(),
+        "threads" => ThreadEvidence(),
+        "locks" => LockEvidence(),
+        "liveness" => LivenessEvidence(),
+        "kernel" => KernelEvidence(),
+        "phone-scheduler" => PhoneSchedulerEvidence(),
+        "transfer-scheduler" => SchedulingReplay(),
+        "bounded-buffer" => BufferReplay(),
+        "deadlock" => DeadlockReplay(),
+        "memory" => MemoryReplay(),
+        _ => Note("No evidence has been written for this entry."),
+    };
+
+    /// <summary>A part of a page that is rebuilt every second while the page is open.</summary>
+    private C.ContentControl Refreshing(Func<UIElement> build)
+    {
+        var holder = new C.ContentControl { Content = build() };
+        var previous = _onTick;
+        _onTick = () => { previous?.Invoke(); holder.Content = build(); };
+        return holder;
     }
 
-    private C.TextBlock Note(string text) =>
-        new() { Text = text, FontSize = 12, Foreground = Ink2, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
+    // ---------- overview ----------
 
-    // ---------- CPU scheduling ----------
+    private void BuildOverview()
+    {
+        Body.Children.Add(new C.TextBlock { Text = "Operating-system concepts in PhoneFusion", FontSize = 22, FontWeight = FontWeights.SemiBold });
+        Body.Children.Add(new C.TextBlock
+        {
+            Text = "PhoneFusion shows an Android phone in a window on a Windows laptop. To do that it runs other programs, talks to them through pipes, " +
+                   "shares work between threads and reads the phone's kernel. This window lists the operating-system concepts involved and says, for each, " +
+                   "how far it reaches into the app as it runs today.",
+            FontSize = 13.5, TextWrapping = TextWrapping.Wrap, LineHeight = 20, Margin = new Thickness(0, 6, 0, 12),
+        });
 
-    private UIElement SchedulingEvidence()
+        var live = OsCatalogue.All.Count(c => c.Status == ConceptStatus.Live);
+        var replay = OsCatalogue.All.Count(c => c.Status == ConceptStatus.ReplayOnly);
+        Body.Children.Add(Section("How to read the status",
+            $"In use now ({live} concepts): the running app depends on it, and its page shows figures read from this run.\n" +
+            $"Replay only ({replay} concepts): the code is written and tested, but belongs to features that are not connected yet (sending files, pairing). Its page runs that code on prepared input and says so above every table.\n" +
+            "Not used: a course topic PhoneFusion has no use for. It is listed so that nobody has to wonder."));
+
+        Body.Children.Add(new C.TextBlock { Text = "Lab by lab", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 6) });
+        Body.Children.Add(Table(["Lab", "Topic", "Status", "In PhoneFusion"],
+            OsCatalogue.Labs.Select(r => (IReadOnlyList<string>)
+            [
+                OsCatalogue.LabLabel(r.Labs).Replace("Labs ", "").Replace("Lab ", ""), r.Topic, OsCatalogue.StatusLabel(r.Status), r.InPhoneFusion,
+            ]), leftColumns: 4, wrapWidths: [0, 215, 0, 330]));
+        Body.Children.Add(Note("Choose a concept on the left for its problem, its code and its evidence. " +
+                               "The phone's own figures (processor, memory, processes) are on the dashboard, which links back to these pages."));
+    }
+
+    // ---------- processes ----------
+
+    private UIElement ProcessEvidence()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "refreshed every second"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            var panel = new C.StackPanel();
+            var children = _live.Children();
+            panel.Children.Add(OsViews.ChildrenTable(this, children, withPipes: false));
+            if (children.Count == 0) panel.Children.Add(Note("No child is running: the engine files were not found, so the supervisor did not start."));
+            panel.Children.Add(Line(OsViews.JobText(_live.Job())));
+            if (_live.AdbCommands() is { } adb)
+                panel.Children.Add(Line($"Short ADB commands (each one a child process created, waited for and collected): {adb.Run:N0} run, {adb.TimedOut:N0} ended for passing their time limit."));
+            if (_live.Journal is { } journal)
+            {
+                panel.Children.Add(Line($"Supervised children this run: {journal.Starts} started, {journal.UnexpectedExits} ended unexpectedly, {journal.Restarts} restarts scheduled, " +
+                                        $"{journal.StoppedByParent} ended by PhoneFusion on purpose, {journal.GaveUp} given up on."));
+                var recent = journal.Recent.Reverse().Take(10).ToList();
+                if (recent.Count > 0)
+                {
+                    panel.Children.Add(new C.TextBlock { Text = "Latest events, newest first", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 4, 0, 2) });
+                    panel.Children.Add(Table(["Time", "Process", "What happened"],
+                        recent.Select(ev => (IReadOnlyList<string>)[ev.At.ToString("HH:mm:ss"), ev.Name, ev.Describe()]), leftColumns: 3));
+                }
+            }
+            return panel;
+        }));
+        holder.Children.Add(Action("End the mirroring engine now (the supervisor should bring it back)", (_, _) =>
+        {
+            if (!_live.KillChild("mirror")) System.Windows.MessageBox.Show(this, "Open the phone window first, then try again.", "PhoneFusion");
+        }));
+        holder.Children.Add(Note("Each child was created by PhoneFusion, so its parent PID is PhoneFusion's PID. End a child and its PID changes, its restart count rises and its exit code appears, " +
+                                 "with the event listed above. The job's count is larger than this table because it includes every short ADB command, the helpers the engine starts itself and the console hosts Windows adds; " +
+                                 "they are in the job too, which is why closing PhoneFusion leaves none of them behind."));
+        return holder;
+    }
+
+    // ---------- pipes ----------
+
+    private readonly Dictionary<string, (long Out, long In, long At)> _pipeBefore = [];
+
+    private UIElement PipeEvidence()
+    {
+        _pipeBefore.Clear();
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "bytes counted where PhoneFusion reads and writes each pipe"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            var children = _live.Children();
+            if (children.Count == 0) return Note("No child is running, so there are no pipes to show.");
+            var now = Environment.TickCount64;
+            var rows = new List<IReadOnlyList<string>>();
+            foreach (var c in children)
+            {
+                long read = c.OutputBytes, written = c.InputBytes;
+                string inRate = "–", outRate = "–";
+                if (_pipeBefore.TryGetValue(c.Name, out var before) && now > before.At)
+                {
+                    var seconds = (now - before.At) / 1000.0;
+                    inRate = Figures.Bytes((long)((read - before.Out) / seconds)) + "/s";
+                    outRate = Figures.Bytes((long)((written - before.In) / seconds)) + "/s";
+                }
+                _pipeBefore[c.Name] = (read, written, now);
+                var hasInput = c.HasInputPipe || written > 0;
+                rows.Add([c.Name, PipeUse(c.Name), Figures.Bytes(read), inRate, hasInput ? Figures.Bytes(written) : "no pipe", hasInput ? outRate : "–"]);
+            }
+            return Table(["Child", "What its pipes carry", "Read from child", "now", "Written to child", "now"], rows, leftColumns: 2);
+        }));
+        holder.Children.Add(Note("Totals since PhoneFusion started, over every restart of that child. 'Read from child' is its standard output and error, merged into one pipe. " +
+                                 "'Written to child' is its standard input, which only the touch injector and the call agent have."));
+        return holder;
+    }
+
+    private static string PipeUse(string name) => name switch
+    {
+        "adb" => "the ADB server's log lines",
+        "mirror" => "the engine's log, with its frame rate each second",
+        "camera" => "the engine's log",
+        "agent" => "binary samples from the phone's kernel, one a second",
+        "touch" => "touch and key commands down; answers and timing replies up",
+        "call" => "the caller's voice up (raw sound); the microphone down (Base64 lines)",
+        _ => "output lines",
+    };
+
+    // ---------- threads ----------
+
+    private UIElement ThreadEvidence()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "PhoneFusion's own threads, as Windows lists them"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            var panel = new C.StackPanel();
+            var threads = ThreadList.Current();
+            // PhoneFusion's own threads first, then the runtime's, then the ones nobody named.
+            var named = threads
+                .GroupBy(t => (Name: t.Name.Length == 0 ? "(not named)" : t.Name, t.Priority))
+                .OrderBy(g => ThreadRole(g.Key.Name).Order).ThenBy(g => g.Key.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (IReadOnlyList<string>)[g.Key.Name, ThreadRole(g.Key.Name).Role, $"{g.Count()}", g.Key.Priority, $"{g.Sum(t => t.CpuTime.TotalSeconds):0.00} s"]);
+            panel.Children.Add(Line($"{threads.Count} threads in this process now."));
+            panel.Children.Add(Table(["Thread name", "What it does", "Threads", "Priority", "Processor time used"], named, leftColumns: 2, wrapWidths: [0, 300, 0, 0, 0]));
+
+            var running = _live.Children().Count(c => c.ProcessId is not null);
+            panel.Children.Add(Line($"Supervised children running: {running}, which accounts for {running * 2} of the long-running threads above. They spend their time blocked in a read or a wait, which is why they have threads of their own."));
+            panel.Children.Add(Line(_live.SwipeGestures() is { } gestures
+                ? $"Touchpad gestures passed from the hook thread through the queue to the swipe worker this run: {gestures}."
+                : "Touchpad swipes are not running in this window's process."));
+            if (_live.InCall() is { } inCall)
+                panel.Children.Add(Line(inCall
+                    ? "A call is being carried now: the microphone thread writes to the call agent's pipe, and the pipe reader fills the playback buffer."
+                    : "No call at the moment: the microphone and speaker threads exist only while a call is connected."));
+            return panel;
+        }));
+        holder.Children.Add(Note("'mouse-hook' and 'touchpad-swipe' are the two threads PhoneFusion creates and names for the touchpad. " +
+                                 "The priority column is where the scheduling choice shows: those two run above normal so that the pointer never waits behind drawing. Names and priorities are read from Windows, not from PhoneFusion's own records."));
+        return holder;
+    }
+
+    /// <summary>What a thread is for, by the name Windows reports. Only names whose purpose is certain are described.</summary>
+    private static (int Order, string Role) ThreadRole(string name) => name switch
+    {
+        "mouse-hook" => (0, "the producer: receives every mouse event from Windows, decides and queues"),
+        "touchpad-swipe" => (0, "the consumer: takes events from the queue and sends touches to the phone"),
+        ".NET Long Running Task" => (1, "two per child process, short ADB commands included: one reads its pipe, one waits for it to exit"),
+        ".NET TP Worker" => (2, "shared pool: timers, network replies, heartbeats"),
+        "(not named)" => (4, "the user-interface thread, and threads Windows and libraries start"),
+        _ => (3, name.StartsWith(".NET", StringComparison.Ordinal) ? "the .NET runtime's own" : ""),
+    };
+
+    // ---------- locks ----------
+
+    private UIElement LockEvidence()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(new C.TextBlock { Text = "The locks the running app takes (from the code, not a measurement)", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 8, 0, 2) });
+        holder.Children.Add(Table(["What is protected", "How", "Who would collide"],
+        [
+            ["The pipe to the touch injector", "lock, one whole line per hold", "swipe worker, unlock key presses, keep-awake pings"],
+            ["Frames on the control connection", "semaphore of 1 around each write", "heartbeat loop and the reader's replies"],
+            ["Starting an engine process", "semaphore of 1, then 1.2 s spacing", "two windows opened at the same moment"],
+            ["Moving the session to another link", "semaphore of 1", "cable and Wi-Fi changes arriving together"],
+            ["The Windows Hello prompt", "atomic test-and-set flag", "a click and a swipe both asking to unlock"],
+            ["One copy of PhoneFusion per user", "named mutex, shared between processes", "a second PhoneFusion started by mistake"],
+        ], leftColumns: 3));
+        holder.Children.Add(Kind(EvidenceKind.Live, "the two of them that keep a count or have a state to read"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            var panel = new C.StackPanel();
+            if (_live.EngineStartsHeldBack() is { } held)
+                panel.Children.Add(Line($"Engine starts made to wait their turn this run: {held}."));
+            panel.Children.Add(Line(_live.HoldsSingleInstanceLock()
+                ? $"The one-copy mutex is held by this process (PID {Environment.ProcessId}). A second copy started now finds it taken and exits."
+                : "The one-copy mutex is not held by this process."));
+            return panel;
+        }));
+
+        holder.Children.Add(Kind(EvidenceKind.Demonstration, "the experiment from Lab 7, run here"));
+        var result = new C.ContentControl();
+        holder.Children.Add(Action("Run: 4 threads, 1,000,000 increments each", async (sender, _) =>
+        {
+            var button = (C.Button)sender; button.IsEnabled = false;
+            var (without, with) = await Task.Run(() => (Demos.SharedCounter(false), Demos.SharedCounter(true)));
+            result.Content = Table(["", "Expected", "Actual", "Lost updates", "Time (ms)"],
+            [
+                ["Without a lock", $"{without.Expected:N0}", $"{without.Actual:N0}", $"{without.LostUpdates:N0}", $"{without.Milliseconds:0}"],
+                ["With a lock", $"{with.Expected:N0}", $"{with.Actual:N0}", $"{with.LostUpdates:N0}", $"{with.Milliseconds:0}"],
+            ]);
+            button.IsEnabled = true;
+        }));
+        holder.Children.Add(result);
+        holder.Children.Add(Note("A counter shared by four threads, not anything from the product. Without the lock the result changes on every run, because it depends on how the threads interleave. " +
+                                 "With it the result is exact and the run takes longer: that difference is what mutual exclusion costs."));
+        return holder;
+    }
+
+    // ---------- liveness ----------
+
+    private UIElement LivenessEvidence()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "the control connection to the phone app, and the supervisor's restarts"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            var panel = new C.StackPanel();
+            var link = _live.Link();
+            if (link is null) panel.Children.Add(Note("The control link is not running (no phone-side packages, or this is the layout preview)."));
+            else
+            {
+                var rows = new List<IReadOnlyList<string>>
+                {
+                    new[] { "State", link.State },
+                    new[] { "Handshakes completed this run", $"{link.Connects}" },
+                    new[] { "Connections lost", link.Drops == 0 ? "0" : $"{link.Drops}; the last one: {link.LastDropReason}" },
+                    new[] { "Wait before the next attempt, if this one fails", Figures.Duration(link.RetryDelay) },
+                };
+                if (link.Connection is { } connection)
+                {
+                    rows.Add(["Heartbeats sent on this connection", $"{connection.HeartbeatsSent:N0}"]);
+                    rows.Add(["Heartbeats answered", $"{connection.HeartbeatsAnswered:N0}"]);
+                    rows.Add(["Latest round trip", connection.RoundTrip is { } trip ? $"{Math.Max(1, trip.TotalMilliseconds):0} ms (the clock used steps in about 16 ms)" : "–"]);
+                    rows.Add(["Silence from the phone right now", $"{connection.Silence.TotalSeconds:0.0} s (the connection is closed at {(connection.HeartbeatInterval * connection.MissedHeartbeatLimit).TotalSeconds:0} s)"]);
+                }
+                panel.Children.Add(Table(["Control connection", ""], rows, leftColumns: 2, wrapWidth: 420));
+            }
+            if (_live.AdbCommands() is { } adb)
+                panel.Children.Add(Line($"ADB commands ended for passing their time limit: {adb.TimedOut:N0} of {adb.Run:N0}."));
+            var children = _live.Children();
+            if (children.Count > 0)
+                panel.Children.Add(Table(["Child", "State", "Restarts", "Delay before the latest restart"],
+                    children.Select(c => (IReadOnlyList<string>)[c.Name, OsViews.StateText(c.State), $"{c.RestartCount}", c.LastRestartDelay is { } d ? $"{d.TotalSeconds:0.00} s" : "–"]), leftColumns: 2));
+            return panel;
+        }));
+        holder.Children.Add(Note("To see detection happen, pull the cable (with Wi-Fi off): silence climbs to 6 s, the connection is closed and listed as lost, and the children wait in 'Starting' for the phone instead of failing."));
+        return holder;
+    }
+
+    // ---------- protection and kernel interfaces ----------
+
+    private UIElement NeedsDashboard(string what)
+    {
+        var panel = new C.StackPanel();
+        panel.Children.Add(Note($"{what} come from the agent on the phone, which runs only while the dashboard is open, so that an unwatched phone pays nothing."));
+        if (_live.OpenDashboard is { } open) panel.Children.Add(Action("Open the dashboard", (_, _) => open()));
+        return panel;
+    }
+
+    private UIElement KernelEvidence()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "what the agent read from the phone's kernel in its latest sample"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            if (_live.LatestSample() is not { } s) return NeedsDashboard("These figures");
+            static string Pressure(float value) => value < 0 ? "refused by the kernel (permission denied)" : $"read: {value:0.0}%";
+            return Table(["File under /proc", "Result for the shell user, just now"],
+            [
+                ["/proc/stat", $"read: {s.Cores.Count} cores, {(s.Cores.Count == 0 ? 0 : s.Cores.Average(c => c.BusyPercent)):0}% busy on average"],
+                ["/proc/meminfo", $"read: {s.MemTotalKb / 1024:N0} MB in total, {s.MemFreeKb / 1024:N0} MB free"],
+                ["/proc/<pid>/stat and cpuset, other users' processes", $"read: {s.Processes.Count} processes with state, priority and scheduling group"],
+                ["/proc/pressure/cpu", Pressure(s.PressureCpuAvg10)],
+                ["/proc/pressure/memory", Pressure(s.PressureMemoryAvg10)],
+                ["/proc/pressure/io", Pressure(s.PressureIoAvg10)],
+            ], leftColumns: 2);
+        }));
+
+        holder.Children.Add(Kind(EvidenceKind.Reference, "what Android allows an ordinary app"));
+        holder.Children.Add(Table(["What is read", "An ordinary app", "The agent, as the shell user"],
+        [
+            ["Per-core processor time (/proc/stat)", "Refused since Android 8", "Allowed"],
+            ["Other processes' state and priority", "Refused since Android 7", "Allowed"],
+            ["Memory totals (/proc/meminfo)", "Allowed", "Allowed"],
+            ["The sound of a phone call", "Refused", "Allowed (system call-audio permission)"],
+        ], leftColumns: 3));
+        holder.Children.Add(Note("The middle column is Android's documented behaviour, not something this window measures. To see it measured, open the PhoneFusion app on the phone and press its button: " +
+                                 "it tries the same reads as an ordinary app and prints each refusal."));
+        return holder;
+    }
+
+    // ---------- scheduling, observed ----------
+
+    private UIElement PhoneSchedulerEvidence()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "the phone's scheduler, from the agent's latest sample"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            if (_live.LatestSample() is not { } s) return NeedsDashboard("The phone's scheduling figures");
+            var shares = SchedulingGroups.Summarise(s.Processes);
+            var panel = new C.StackPanel();
+            panel.Children.Add(new C.TextBlock
+            {
+                Text = $"Processor time by Android scheduling group, among the {s.Processes.Count} busiest processes", FontSize = 12, FontWeight = FontWeights.SemiBold,
+                Foreground = Ink2, Margin = new Thickness(0, 0, 0, 6),
+            });
+            panel.Children.Add(OsViews.GroupChart(this, shares, 640));
+            panel.Children.Add(Table(["Group", "Processes", "Nice values", "Busiest process in it"],
+                shares.Select(g =>
+                {
+                    var members = s.Processes.Where(p => (string.IsNullOrWhiteSpace(p.SchedulingGroup) ? SchedulingGroups.Unknown : p.SchedulingGroup.Trim()) == g.Group).ToList();
+                    var busiest = members.MaxBy(p => p.CpuPercent);
+                    int low = members.Min(p => p.Nice), high = members.Max(p => p.Nice);
+                    return (IReadOnlyList<string>)[g.Group, $"{g.Processes}", low == high ? $"{low}" : $"{low} to {high}", busiest is null ? "–" : $"{busiest.Name} ({busiest.CpuPercent:0.0}%)"];
+                }), leftColumns: 1));
+            return panel;
+        }));
+        holder.Children.Add(Note("Start a game or a video on the phone and watch 'top-app' grow while 'background' stays small: that is the scheduler favouring what is on screen. " +
+                                 "A lower nice value means a higher priority."));
+
+        holder.Children.Add(Kind(EvidenceKind.Live, "priorities PhoneFusion sets for its own threads on the laptop"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            // Only the two threads PhoneFusion names and raises itself; the runtime raises some of its own, which are not our doing.
+            var raised = ThreadList.Current().Where(t => t.Name is "mouse-hook" or "touchpad-swipe").ToList();
+            return raised.Count == 0
+                ? Note("Neither the mouse-hook thread nor the swipe worker exists in this process at the moment (touchpad swipes are off, or this is the layout preview).")
+                : Table(["Thread", "Priority, as Windows reports it", "Processor time used"],
+                    raised.Select(t => (IReadOnlyList<string>)[t.Name, t.Priority, $"{t.CpuTime.TotalSeconds:0.00} s"]), leftColumns: 2);
+        }));
+        return holder;
+    }
+
+    // ---------- scheduling algorithms: replay ----------
+
+    private UIElement SchedulingReplay()
     {
         var workloads = new (string Name, IReadOnlyList<TransferJob> Jobs)[]
         {
-            ("File transfers (video, photos, an urgent document)", Workloads.FileTransfers),
             ("Workload A from Labs 5 and 6", Workloads.LabA),
             ("Workload B from Labs 5 and 6 (has idle time)", Workloads.LabB),
+            ("An invented set of file transfers (video, photos, an urgent document)", Workloads.FileTransfers),
         };
         (string Name, Func<int, ISchedulingPolicy> Make)[] algorithms =
         [
@@ -155,14 +521,14 @@ public partial class ConceptsWindow : Window
             ("SJF", _ => new ShortestJobFirst()),
             ("SRTF", _ => new ShortestRemainingTimeFirst()),
             ("Priority", _ => new PriorityWithAgeing(double.PositiveInfinity, preemptive: false)),
-            ("Priority with ageing (the product's default)", _ => new PriorityWithAgeing(2)),
+            ("Priority with ageing", _ => new PriorityWithAgeing(2)),
             ("Round Robin", q => new RoundRobin(q)),
             ("LJF", _ => new LongestJobFirst()),
             ("LRTF", _ => new LongestRemainingTimeFirst()),
         ];
 
-        var workloadBox = new C.ComboBox { Width = 330, ItemsSource = workloads.Select(w => w.Name).ToList(), SelectedIndex = 0 };
-        var algorithmBox = new C.ComboBox { Width = 290, ItemsSource = algorithms.Select(a => a.Name).ToList(), SelectedIndex = 0, Margin = new Thickness(10, 0, 0, 0) };
+        var workloadBox = new C.ComboBox { Width = 400, ItemsSource = workloads.Select(w => w.Name).ToList(), SelectedIndex = 0 };
+        var algorithmBox = new C.ComboBox { Width = 180, ItemsSource = algorithms.Select(a => a.Name).ToList(), SelectedIndex = 0, Margin = new Thickness(10, 0, 0, 0) };
         var quantumBox = new C.ComboBox { Width = 60, ItemsSource = Enumerable.Range(1, 10).ToList(), SelectedIndex = 2, Margin = new Thickness(6, 0, 0, 0) };
         var quantumLabel = new C.TextBlock { Text = "Time quantum", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Foreground = Ink2 };
         var pickers = new C.WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
@@ -170,6 +536,7 @@ public partial class ConceptsWindow : Window
 
         var output = new C.StackPanel();
         var root = new C.StackPanel();
+        root.Children.Add(Kind(EvidenceKind.Replay, "the scheduler's policy code on a table of jobs and a clock that is not real time"));
         root.Children.Add(pickers);
         root.Children.Add(output);
 
@@ -182,7 +549,7 @@ public partial class ConceptsWindow : Window
             var run = ReplaySimulator.RunTimeUnits(jobs, chosen.Make(quantum));
             output.Children.Clear();
 
-            output.Children.Add(new C.TextBlock { Text = "Gantt Chart", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 0, 0, 4) });
+            output.Children.Add(new C.TextBlock { Text = "Gantt chart (time units)", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 0, 0, 4) });
             output.Children.Add(Gantt(run, jobs));
 
             var starts = run.Gantt.GroupBy(b => b.Job.Id).ToDictionary(g => g.Key, g => g.First().Start);
@@ -194,10 +561,10 @@ public partial class ConceptsWindow : Window
                 ])));
 
             output.Children.Add(Note(
-                $"Average Waiting Time {run.MeanWaiting:0.00}   Average Turnaround Time {run.MeanTurnaround:0.00}   Average Response Time {run.MeanResponse:0.00}   " +
-                $"Context Switches {run.ContextSwitches}   CPU Utilization {run.Utilization:P2}   Throughput {run.Throughput:0.00} per time unit"));
+                $"Average waiting time {run.MeanWaiting:0.00}   Average turnaround time {run.MeanTurnaround:0.00}   Average response time {run.MeanResponse:0.00}   " +
+                $"Context switches {run.ContextSwitches}   CPU utilisation {run.Utilization:P2}   Throughput {run.Throughput:0.00} per time unit"));
 
-            output.Children.Add(new C.TextBlock { Text = "Comparison table: every algorithm on this workload", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 6, 0, 2) });
+            output.Children.Add(new C.TextBlock { Text = "Every algorithm on this workload", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 6, 0, 2) });
             var all = algorithms.Select(a => (a.Name, Run: ReplaySimulator.RunTimeUnits(jobs, a.Make(quantum)))).ToList();
             output.Children.Add(Table(["Algorithm", "Avg WT", "Avg TAT", "Avg RT", "Max WT", "Context switches"],
                 all.Select(a => (IReadOnlyList<string>)
@@ -206,8 +573,8 @@ public partial class ConceptsWindow : Window
                     $"{a.Run.MeanWaiting:0.00}", $"{a.Run.MeanTurnaround:0.00}", $"{a.Run.MeanResponse:0.00}", $"{a.Run.MaxWaiting:0}", $"{a.Run.ContextSwitches}",
                 ]), highlightRow: algorithmBox.SelectedIndex));
             output.Children.Add(Note(
-                "TAT = CT − AT.  WT = TAT − BT.  RT = first start − AT.  Priority: 1 is the most urgent, as in the lab. " +
-                "These figures are computed by the same scheduler that orders real file transfers; the automated tests check it against the results in Labs 5 and 6."));
+                "TAT = CT − AT.  WT = TAT − BT.  RT = first start − AT.  Priority 1 is the most urgent, as in the lab. " +
+                "No file is being sent: PhoneFusion cannot send files yet. The figures for the two lab workloads are the ones the automated tests compare with the lab results."));
         }
 
         workloadBox.SelectionChanged += (_, _) => Render();
@@ -220,7 +587,7 @@ public partial class ConceptsWindow : Window
     /// <summary>One bar, one block per run of a process, named on the block, with the time under each boundary. Gaps are idle time.</summary>
     private UIElement Gantt(RunSummary run, IReadOnlyList<TransferJob> jobs)
     {
-        const double width = 720, height = 34;
+        const double width = 700, height = 34;
         var order = jobs.Select(j => j.Id).ToList();
         var canvas = new C.Canvas { Width = width, Height = height + 22, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) };
         var scale = run.Makespan <= 0 ? 0 : width / run.Makespan;
@@ -277,68 +644,12 @@ public partial class ConceptsWindow : Window
         return panel;
     }
 
-    // ---------- processes ----------
+    // ---------- bounded buffer: replay ----------
 
-    private UIElement ProcessEvidence()
+    private UIElement BufferReplay()
     {
         var holder = new C.StackPanel();
-        var table = new C.ContentControl();
-        void Refresh()
-        {
-            if (_supervisor is null) { table.Content = Note("The supervisor is not running (engine files missing)."); return; }
-            var children = new List<SupervisedProcess>();
-            if (_supervisor.AdbServer is { } adb) children.Add(adb);
-            children.AddRange(_supervisor.Engines);
-            var rows = new List<IReadOnlyList<string>> { new[] { "PhoneFusion (parent)", $"{Environment.ProcessId}", "–", "Running", "–", "–" } };
-            rows.AddRange(children.Select(c => (IReadOnlyList<string>)
-            [
-                "   " + c.Name, c.ProcessId?.ToString() ?? "–", $"{Environment.ProcessId}", c.State.ToString(), $"{c.RestartCount}", c.LastExitCode?.ToString() ?? "–",
-            ]));
-            table.Content = Table(["Process", "PID", "PPID", "State", "Restarts", "Last exit status"], rows);
-        }
-        holder.Children.Add(Action("End the mirroring engine now (the supervisor should bring it back)", (_, _) =>
-        {
-            var engine = _supervisor?.Engines.FirstOrDefault(e => e.Name == "mirror");
-            if (engine is null) System.Windows.MessageBox.Show(this, "Open the phone window first, then try again.", "PhoneFusion");
-            else engine.KillCurrent();
-        }));
-        holder.Children.Add(table);
-        holder.Children.Add(Note("Live, refreshed every second. Each child was created by PhoneFusion, so its PPID is PhoneFusion's PID. " +
-                                 "Kill a child and watch its PID change, its restart count rise and its last exit status fill in. " +
-                                 "Close PhoneFusion and every child is ended by the kernel: none can become an orphan."));
-        Refresh();
-        _onTick = Refresh;
-        return holder;
-    }
-
-    // ---------- race condition ----------
-
-    private UIElement RaceEvidence()
-    {
-        var holder = new C.StackPanel();
-        var result = new C.ContentControl();
-        holder.Children.Add(Action("Run: 4 threads, 1,000,000 increments each", async (sender, _) =>
-        {
-            var button = (C.Button)sender; button.IsEnabled = false;
-            var (without, with) = await Task.Run(() => (Demos.SharedCounter(false), Demos.SharedCounter(true)));
-            result.Content = Table(["", "Expected Value", "Actual Value", "Lost Updates", "Time (ms)"],
-            [
-                ["Without Mutex", $"{without.Expected:N0}", $"{without.Actual:N0}", $"{without.LostUpdates:N0}", $"{without.Milliseconds:0}"],
-                ["With Mutex", $"{with.Expected:N0}", $"{with.Actual:N0}", $"{with.LostUpdates:N0}", $"{with.Milliseconds:0}"],
-            ]);
-            button.IsEnabled = true;
-        }));
-        holder.Children.Add(result);
-        holder.Children.Add(Note("Run it more than once: the unprotected result changes every time, because it depends on how the threads happen to interleave. " +
-                                 "The protected run is always exact and takes longer: that difference is the cost of synchronisation."));
-        return holder;
-    }
-
-    // ---------- bounded buffer ----------
-
-    private UIElement BufferEvidence()
-    {
-        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Replay, "the transfer pipeline on 150 chunks of zeros held in memory, with a sender slowed on purpose"));
         var result = new C.ContentControl();
         holder.Children.Add(Action("Run: fast reader, slow sender, buffer of 3", async (sender, _) =>
         {
@@ -346,50 +657,54 @@ public partial class ConceptsWindow : Window
             var (monitor, semaphore) = await Task.Run(() => (Demos.ProducerConsumer(false), Demos.ProducerConsumer(true)));
             result.Content = Table(["Buffer built from", "Chunks delivered", "Buffer capacity", "Buffers in the pool", "Most in use at once", "Times the reader waited"],
             [
-                ["Monitor (mutex + condition variable)", $"{monitor.Chunks}", $"{monitor.BufferCapacity}", $"{monitor.PoolSize}", $"{monitor.PeakBuffersInUse}", $"{monitor.ProducerWaits}"],
-                ["Two semaphores + mutex", $"{semaphore.Chunks}", $"{semaphore.BufferCapacity}", $"{semaphore.PoolSize}", $"{semaphore.PeakBuffersInUse}", $"{semaphore.ProducerWaits}"],
+                ["Monitor (mutex and condition variables)", $"{monitor.Chunks}", $"{monitor.BufferCapacity}", $"{monitor.PoolSize}", $"{monitor.PeakBuffersInUse}", $"{monitor.ProducerWaits}"],
+                ["Two semaphores and a mutex", $"{semaphore.Chunks}", $"{semaphore.BufferCapacity}", $"{semaphore.PoolSize}", $"{semaphore.PeakBuffersInUse}", $"{semaphore.ProducerWaits}"],
             ]);
             button.IsEnabled = true;
         }));
         holder.Children.Add(result);
-        holder.Children.Add(Note("All 150 chunks arrive, yet memory in use never passes the size of the pool, because the reader was made to wait. " +
-                                 "Both constructions give the same behaviour; the project implements both to show they are equivalent."));
+        holder.Children.Add(Note("All 150 chunks arrive, yet memory in use never passes the size of the pool, because the reader was made to wait. Both constructions behave the same. " +
+                                 "No file and no phone are involved. The readers-writer lock around the trust list has no run to show: nothing in the running app creates that list yet; its tests are in SecurityTests.cs."));
         return holder;
     }
 
-    // ---------- deadlock ----------
+    // ---------- deadlock: replay ----------
 
-    private UIElement DeadlockEvidence()
+    private UIElement DeadlockReplay()
     {
         var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Replay, "two threads made for this run, taking two locks from the lock manager in opposite orders"));
         var output = new C.TextBlock { FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         holder.Children.Add(Action("Run: two threads, two locks, opposite order", async (sender, _) =>
         {
             var button = (C.Button)sender; button.IsEnabled = false;
             var (detected, prevented) = await Task.Run(() => (Demos.OppositeLockOrder(false), Demos.OppositeLockOrder(true)));
-            output.Text = "Lock ordering OFF: detection and recovery\n  " + string.Join("\n  ", detected) +
-                          "\n\nLock ordering ON: prevention\n  " + string.Join("\n  ", prevented);
+            output.Text = "Lock ordering off: detection and recovery\n  " + string.Join("\n  ", detected) +
+                          "\n\nLock ordering on: prevention\n  " + string.Join("\n  ", prevented);
             button.IsEnabled = true;
         }));
         holder.Children.Add(output);
-        holder.Children.Add(Note("First run: the circular wait really forms; the lock manager finds the cycle in its wait-for graph, picks a victim, and the other thread finishes. " +
-                                 "Second run: the fixed lock order refuses the out-of-order request, so circular wait can never occur."));
+        holder.Children.Add(Note("First run: the circular wait really forms; the lock manager finds the cycle in its wait-for graph and one thread gives way, so the other finishes. " +
+                                 "Second run: the fixed order refuses the out-of-order request, so a circular wait cannot form. The lock names in the output are the ones planned for file transfer; no such locks exist in the running app."));
         return holder;
     }
 
-    // ---------- memory ----------
+    // ---------- memory: replay ----------
 
-    private UIElement MemoryEvidence()
+    private UIElement MemoryReplay()
     {
         var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Replay, "an invented access pattern through the cache's replacement code"));
         var (sizes, rows) = Demos.CacheComparison();
         holder.Children.Add(new C.TextBlock { Text = "Hit ratio by cache size (blocks)", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 0, 0, 2) });
         holder.Children.Add(Table(["Replacement policy", .. sizes.Select(s => s.ToString())],
             rows.Select(r => (IReadOnlyList<string>)[r.Policy, .. r.HitRatios.Select(h => $"{h:P1}")])));
-        holder.Children.Add(Note("A simulated browsing pattern (a few popular blocks, many rare ones, with cold sequential scans), replayed through the cache's real policy code. " +
-                                 "Optimal needs to know the future and is shown only as the limit. The pattern is synthetic until the phone drive exists to record real ones."));
+        holder.Children.Add(Note("The pattern is made up: a few popular blocks, many rare ones, and a sequential scan now and then. No real access pattern has been recorded, because the feature that would produce one does not exist yet. " +
+                                 "'Optimal' needs to know the future and is shown only as the limit."));
+
+        holder.Children.Add(Kind(EvidenceKind.Demonstration, "the buffer pool against allocating afresh, measured on this laptop now"));
         var pool = new C.ContentControl();
-        holder.Children.Add(Action("Run: 2,000 chunks of 1 MB, new buffer each time against a pool of 8", async (sender, _) =>
+        holder.Children.Add(Action("Run: 2,000 chunks of 1 MB, a new buffer each time against a pool of 8", async (sender, _) =>
         {
             var button = (C.Button)sender; button.IsEnabled = false;
             var (fresh, pooled) = await Task.Run(() =>
@@ -415,24 +730,7 @@ public partial class ConceptsWindow : Window
             button.IsEnabled = true;
         }));
         holder.Children.Add(pool);
-        return holder;
-    }
-
-    // ---------- protection ----------
-
-    private UIElement ProtectionEvidence()
-    {
-        var holder = new C.StackPanel();
-        holder.Children.Add(Table(["What is read", "An ordinary app", "PhoneFusion's agent (shell user)"],
-        [
-            ["Per-core processor time (/proc/stat)", "Denied since Android 8", "Allowed"],
-            ["Other processes' state and priority (/proc/<pid>/stat)", "Denied since Android 7", "Allowed"],
-            ["Memory totals (/proc/meminfo)", "Allowed", "Allowed"],
-            ["Pressure stall figures (/proc/pressure)", "Denied", "Denied on the test phone"],
-            ["Injecting touches into another app", "Denied", "Allowed (the mirroring engine)"],
-        ]));
-        holder.Children.Add(Note("The first two rows are why the agent exists. The fourth row was found by running it: on the Motorola test phone even the shell user is refused, " +
-                                 "so the live dashboard shows 'not allowed' for pressure. Open the PhoneFusion app on the phone and press its button to watch an ordinary app being refused."));
+        holder.Children.Add(Note("The phone's own memory (in use, cached, free, swapped) is live on the dashboard; it is read from the phone's kernel and is not managed by PhoneFusion."));
         return holder;
     }
 

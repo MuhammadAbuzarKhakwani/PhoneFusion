@@ -30,10 +30,33 @@ public sealed class JobObject : IDisposable
         if (!Win32.AssignProcessToJobObject(_handle, processHandle)) throw new Win32Exception();
     }
 
+    /// <summary>
+    /// The kernel's own figures for this job: how many processes were ever placed in it (children and
+    /// the children they started), how many are alive now, and the processor time they have used.
+    /// Null once the job is closed or if Windows refuses the query.
+    /// </summary>
+    public JobAccounting? Query()
+    {
+        var handle = _handle;
+        if (handle == IntPtr.Zero) return null;
+        if (!Win32.QueryInformationJobObject(handle, Win32.JobObjectBasicAccountingInformation, out var info,
+                Marshal.SizeOf<Win32.JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>(), IntPtr.Zero))
+            return null;
+        // Times are counted in units of 100 nanoseconds, which is also what a TimeSpan tick is.
+        return new JobAccounting((int)info.TotalProcesses, (int)info.ActiveProcesses,
+            TimeSpan.FromTicks(info.TotalUserTime), TimeSpan.FromTicks(info.TotalKernelTime));
+    }
+
     /// <summary>Closing the job terminates every process still inside it.</summary>
     public void Dispose()
     {
         var handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
         if (handle != IntPtr.Zero) Win32.CloseHandle(handle);
     }
+}
+
+/// <summary>What Windows reports about a job object. Ended = Created - Alive.</summary>
+public sealed record JobAccounting(int Created, int Alive, TimeSpan UserTime, TimeSpan KernelTime)
+{
+    public int Ended => Created - Alive;
 }

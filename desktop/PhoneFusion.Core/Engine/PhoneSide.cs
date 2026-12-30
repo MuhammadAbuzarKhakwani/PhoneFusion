@@ -89,6 +89,16 @@ public sealed class CompanionLink(Adb adb, PhonePackages packages, Hello localHe
     public TimeSpan? RoundTrip => Connection?.RoundTrip;
     public string State { get; private set; } = "not started";
 
+    private int _connects, _drops;
+    /// <summary>Completed handshakes since the app started (1 + reconnections).</summary>
+    public int Connects => Volatile.Read(ref _connects);
+    /// <summary>Times an established connection ended and the loop went back to reconnecting.</summary>
+    public int Drops => Volatile.Read(ref _drops);
+    /// <summary>Why the most recent connection ended; null if none has.</summary>
+    public string? LastDropReason { get; private set; }
+    /// <summary>The wait before the next attempt: 1 s, doubling to 15 s, back to 1 s after a success.</summary>
+    public TimeSpan RetryDelay { get; private set; } = TimeSpan.FromSeconds(1);
+
     public event Action<string>? StateChanged;
     public event Action<ReceivedMessage>? MessageReceived;
 
@@ -133,9 +143,13 @@ public sealed class CompanionLink(Adb adb, PhonePackages packages, Hello localHe
                     Peer = await connection.StartAsync(TimeSpan.FromSeconds(10), token).ConfigureAwait(false);
                     Connection = connection;
                     delay = TimeSpan.FromSeconds(1);
+                    RetryDelay = delay;
+                    Interlocked.Increment(ref _connects);
                     Set($"connected to {Peer.DeviceName}");
                     using var registration = token.Register(() => _ = connection.DisposeAsync());
                     var reason = await connection.Closed.ConfigureAwait(false);
+                    Interlocked.Increment(ref _drops);
+                    LastDropReason = reason;
                     Set($"link down: {reason}");
                 }
                 finally
@@ -150,6 +164,7 @@ public sealed class CompanionLink(Adb adb, PhonePackages packages, Hello localHe
 
             try { await Task.Delay(delay, token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
             delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 15));
+            RetryDelay = delay;
         }
     }
 

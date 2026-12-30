@@ -36,6 +36,16 @@ public sealed class ControlConnection : IAsyncDisposable
     /// <summary>Completes with the reason when the connection ends for any cause.</summary>
     public Task<string> Closed => _closed.Task;
 
+    private long _beatsSent, _beatsAnswered, _framesReceived;
+    /// <summary>Heartbeats this side has sent on this connection.</summary>
+    public long HeartbeatsSent => Interlocked.Read(ref _beatsSent);
+    /// <summary>Of those, how many the peer has answered.</summary>
+    public long HeartbeatsAnswered => Interlocked.Read(ref _beatsAnswered);
+    /// <summary>Frames of any kind received on this connection.</summary>
+    public long FramesReceived => Interlocked.Read(ref _framesReceived);
+    /// <summary>Time since anything at all arrived from the peer. The connection is closed when this passes the limit.</summary>
+    public TimeSpan Silence => TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64 - Interlocked.Read(ref _lastReceivedTicks) / TimeSpan.TicksPerMillisecond));
+
     public event Action<ReceivedMessage>? MessageReceived;
 
     public ControlConnection(Stream stream, Hello localHello)
@@ -97,6 +107,7 @@ public sealed class ControlConnection : IAsyncDisposable
             while (await FrameCodec.ReadAsync(_stream, _stop.Token).ConfigureAwait(false) is { } frame)
             {
                 Touch();
+                Interlocked.Increment(ref _framesReceived);
                 if (frame.Channel != Channel.Control) throw new ProtocolException("file frame on a control connection");
                 switch ((MessageType)frame.Type)
                 {
@@ -106,6 +117,7 @@ public sealed class ControlConnection : IAsyncDisposable
                         break;
                     case MessageType.HeartbeatAck:
                         var ack = HeartbeatAck.Parser.ParseFrom(frame.Payload.Span);
+                        Interlocked.Increment(ref _beatsAnswered);
                         var elapsed = NowMs() - (long)ack.EchoSentAtMs;
                         if (elapsed is >= 0 and < 60_000) RoundTrip = TimeSpan.FromMilliseconds(elapsed);
                         break;
@@ -138,6 +150,7 @@ public sealed class ControlConnection : IAsyncDisposable
                 var silent = TimeSpan.FromTicks(Environment.TickCount64 * TimeSpan.TicksPerMillisecond - Interlocked.Read(ref _lastReceivedTicks));
                 if (silent > limit) { Close($"no message for {silent.TotalSeconds:0.0} s ({MissedHeartbeatLimit} heartbeats missed)"); return; }
                 await SendAsync(MessageType.Heartbeat, new Heartbeat { SentAtMs = (ulong)NowMs() }, _stop.Token).ConfigureAwait(false);
+                Interlocked.Increment(ref _beatsSent);
             }
         }
         catch (OperationCanceledException) { }

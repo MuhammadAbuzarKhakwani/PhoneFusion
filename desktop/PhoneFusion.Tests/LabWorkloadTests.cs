@@ -3,7 +3,7 @@ using PhoneFusion.Transfer.Scheduling;
 namespace PhoneFusion.Tests;
 
 /// <summary>
-/// The scheduler that moves files in PhoneFusion, checked against the results worked out in the course's
+/// The file-transfer scheduler (written, not yet connected to the app), checked against the results worked out in the course's
 /// own scheduling labs (Lab 5: FCFS, SJF, Priority, SRTF; Lab 6: Round Robin, LJF, LRTF), on the same two
 /// process tables. If these pass, the product's scheduler and the lab programs agree.
 /// </summary>

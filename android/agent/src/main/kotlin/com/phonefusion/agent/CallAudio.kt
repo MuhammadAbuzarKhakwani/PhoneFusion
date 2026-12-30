@@ -143,6 +143,60 @@ object CallAudio {
         System.err.println("done"); System.err.flush()
         System.exit(0)
     }
+    /**
+     * A self-test that needs no call: sound arriving from the laptop goes through the same decoding and
+     * the same 16-to-48 kHz step as in a call, is brought back to 16 kHz and returned to the laptop through
+     * the same queue and pipe. The laptop compares what comes back with what it sent. Everything is
+     * exercised except the phone's telephony hardware itself.
+     */
+    fun loop() {
+        val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(100)
+        val up = Thread {
+            val lines = System.`in`.bufferedReader()
+            var last = 0
+            try {
+                while (true) {
+                    val line = lines.readLine() ?: break
+                    val bytes = try { android.util.Base64.decode(line, android.util.Base64.DEFAULT) } catch (_: IllegalArgumentException) { continue }
+                    val wide = upsample(bytes, last)
+                    if (bytes.size >= 2) last = (bytes[bytes.size - 2].toInt() and 0xFF) or (bytes[bytes.size - 1].toInt() shl 8)
+                    val back = ByteArray(wide.size / 3 * 2)
+                    var o = 0
+                    var i = 2
+                    while (i < wide.size) { back[o++] = wide[i].toByte(); back[o++] = (wide[i].toInt() shr 8).toByte(); i += 3 }
+                    while (!queue.offer(back)) queue.poll()
+                }
+            } catch (_: Throwable) { }
+            queue.offer(ByteArray(0))
+        }.apply { isDaemon = true; start() }
+        val out = System.out
+        while (true) {
+            val piece = queue.poll(2, java.util.concurrent.TimeUnit.SECONDS) ?: if (up.isAlive) continue else break
+            if (piece.isEmpty()) break
+            out.write(android.util.Base64.encode(piece, android.util.Base64.NO_WRAP))
+            out.write('\n'.code)
+            if (queue.isEmpty()) out.flush()
+            if (out.checkError()) break
+        }
+        System.exit(0)
+    }
+
+    /** 16 kHz to 48 kHz: two samples are placed evenly between each pair. "last" is the sample before this piece. */
+    private fun upsample(bytes: ByteArray, lastSample: Int): ShortArray {
+        var last = lastSample
+        val out = ShortArray(bytes.size / 2 * 3)
+        var o = 0
+        var i = 0
+        while (i + 1 < bytes.size) {
+            val sample = (bytes[i].toInt() and 0xFF) or (bytes[i + 1].toInt() shl 8)
+            out[o++] = ((last * 2 + sample) / 3).toShort()
+            out[o++] = ((last + sample * 2) / 3).toShort()
+            out[o++] = sample.toShort()
+            last = sample
+            i += 2
+        }
+        return out
+    }
     /** Counts the bytes arriving on standard input, optionally after the audio set-up: to test the pipe without a call. */
     fun pipeTest(withAudioSetup: Boolean) {
         if (withAudioSetup) try { audioManager(shellContext()).mode } catch (e: Throwable) { System.err.println("setup: ${describe(e)}") }
@@ -253,7 +307,11 @@ object CallAudio {
             while (true) {
                 val piece = queue.poll(2, java.util.concurrent.TimeUnit.SECONDS) ?: if (reader.isAlive) continue else break
                 if (piece.isEmpty()) break
-                out.write(piece, 0, piece.size)
+                // As text, one Base64 line per piece: on Windows the debugging tool inserts a byte after every
+                // line-feed byte in raw output (measured: 0.67% extra bytes, every later sample shifted, speech
+                // turned to noise).
+                out.write(android.util.Base64.encode(piece, android.util.Base64.NO_WRAP))
+                out.write('\n'.code)
                 if (queue.isEmpty()) out.flush()
                 if (out.checkError()) break
             }

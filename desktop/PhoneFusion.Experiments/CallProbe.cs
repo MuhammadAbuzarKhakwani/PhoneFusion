@@ -62,13 +62,12 @@ public static class CallProbe
         {
             await using var wav = File.Create(wavPath);
             wav.Write(new byte[44]);
-            var buffer = new byte[Rate * 2 / 10];
-            var output = agent.StandardOutput.BaseStream;
             double sum = 0; long count = 0;
-            while (true)
+            while (await agent.StandardOutput.ReadLineAsync() is { } line)
             {
-                var n = await output.ReadAsync(buffer);
-                if (n <= 0) break;
+                byte[] buffer;
+                try { buffer = Convert.FromBase64String(line.Trim()); } catch (FormatException) { continue; }
+                var n = buffer.Length;
                 wav.Write(buffer, 0, n);
                 received += n;
                 for (var i = 0; i + 1 < n; i += 2) { var sample = (short)(buffer[i] | buffer[i + 1] << 8); sum += (double)sample * sample; count++; }
@@ -114,6 +113,78 @@ public static class CallProbe
         Console.WriteLine($"agent exit code: {(agent.HasExited ? agent.ExitCode.ToString() : "still running")}");
     }
 
+    /// <summary>
+    /// The loop self-test: sends a known signal (a rising tone) through the same encoding, pipe and
+    /// phone-side steps a call uses, gets it straight back from the phone, and compares.
+    /// Reports the round-trip delay, how much sound was lost, and how closely the return matches.
+    /// </summary>
+    public static async Task LoopAsync(string adb, int serverPort, string serial, int seconds, string agentPath)
+    {
+        var info = new ProcessStartInfo(adb) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        info.Environment["ANDROID_ADB_SERVER_PORT"] = serverPort.ToString();
+        foreach (var argument in new[] { "-s", serial, "shell", $"CLASSPATH={agentPath} app_process / com.phonefusion.agent.Main call-loop" }) info.ArgumentList.Add(argument);
+        using var agent = Process.Start(info)!;
+        await Task.Delay(1500);
+        var clock = Stopwatch.StartNew();
+
+        // The signal: a tone sweeping from 300 Hz to 3400 Hz (the range of telephone speech) every two seconds.
+        var total = seconds * Rate;
+        var sent = new short[total];
+        double phase = 0;
+        for (var i = 0; i < total; i++)
+        {
+            var position = i % (2 * Rate) / (double)(2 * Rate);
+            phase += 2 * Math.PI * (300 + 3100 * position) / Rate;
+            sent[i] = (short)(Math.Sin(phase) * 10000);
+        }
+
+        var received = new List<short>(total + Rate);
+        var arrivals = new List<(long Ms, int Samples)>();
+        var reading = Task.Run(async () =>
+        {
+            while (await agent.StandardOutput.ReadLineAsync() is { } line)
+            {
+                byte[] piece;
+                try { piece = Convert.FromBase64String(line.Trim()); } catch (FormatException) { continue; }
+                for (var i = 0; i + 1 < piece.Length; i += 2) received.Add((short)(piece[i] | piece[i + 1] << 8));
+                arrivals.Add((clock.ElapsedMilliseconds, received.Count));
+            }
+        });
+
+        var input = agent.StandardInput.BaseStream;
+        var frame = new byte[Rate / 50 * 2];
+        for (var index = 0; index * (Rate / 50) < total; index++)
+        {
+            Buffer.BlockCopy(sent, index * (Rate / 50) * 2, frame, 0, frame.Length);
+            await input.WriteAsync(System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(frame) + "\n"));
+            await input.FlushAsync();
+            var due = (index + 1) * 20 - clock.ElapsedMilliseconds;
+            if (due > 0) await Task.Delay((int)due);
+        }
+        await Task.Delay(1500);
+        try { input.Close(); } catch (IOException) { }
+        await Task.WhenAny(reading, Task.Delay(4000));
+        if (!agent.HasExited) agent.Kill();
+
+        Console.WriteLine($"sent {total} samples ({seconds} s); got back {received.Count} ({received.Count * 100.0 / total:0.00}%)");
+        if (received.Count < Rate) { Console.WriteLine("too little came back to compare"); return; }
+
+        // Exactness: after the two rate changes the samples should come back identical.
+        var compare = Math.Min(total, received.Count);
+        long different = 0; double noise = 0, signal = 0;
+        for (var i = 0; i < compare; i++)
+        {
+            var d = received[i] - sent[i];
+            if (d != 0) different++;
+            noise += (double)d * d; signal += (double)sent[i] * sent[i];
+        }
+        Console.WriteLine($"samples that differ from what was sent: {different} of {compare}" + (noise > 0 ? $"; signal-to-noise {10 * Math.Log10(signal / noise):0.0} dB" : "; the return is bit-for-bit identical"));
+
+        // Timing: how late each piece came back, compared with when its sound was sent.
+        var late = arrivals.Select(a => a.Ms - a.Samples * 1000.0 / Rate).OrderBy(x => x).ToList();
+        if (late.Count > 0)
+            Console.WriteLine($"round trip laptop-phone-laptop: median {late[late.Count / 2]:0} ms, 95th percentile {late[(int)(0.95 * (late.Count - 1))]:0} ms, worst {late[^1]:0} ms over {late.Count} pieces");
+    }
     private static void WriteWavHeader(Stream wav, int dataBytes)
     {
         wav.Position = 0;

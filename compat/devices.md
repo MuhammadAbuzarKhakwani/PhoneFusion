@@ -209,3 +209,16 @@ Windows' own hands-free API was refused to an ordinary program (access denied by
 - First run of the built feature: bridge started on a connected call; the phone-side program died once (exit 134, while the
   agent file was being replaced at start-up) and was restarted by the supervisor; a player into the call was then active.
   Not yet confirmed by ear with the built feature: speech in either direction, echo, delay.
+
+## Call audio: the crackling found by a loop test, 2026-12-31
+
+Loop test (no call needed): a known rising tone, 20 s at 16 kHz, sent through the same encoding, pipe and phone-side
+steps as a call and returned by the phone.
+- With the phone's sound returned as raw bytes through "adb shell": 322,156 samples came back for 320,000 sent (0.67% extra)
+  and 319,943 differed; signal-to-noise -6.9 dB. On Windows the tool inserts a byte after every line-feed byte in its output,
+  shifting every later sample. This was the "kch kch" the user heard on the laptop in the first real calls.
+- With the return path as Base64 lines: 320,000 of 320,000 identical, three runs of three. Round trip typically under 30 ms;
+  one piece in one run arrived 0.5 s late (the 2.4 GHz link).
+- Measured in real calls before the fix: sound arrived at 100% of real time with gaps under 65 ms, so the link was never the fault.
+- Both test phones were in one room in those calls, which adds an acoustic loop of its own; that part of the bad sound was the test set-up.
+Not yet heard by anyone after the fix. Phone-microphone-off option: built, not yet confirmed to leave the laptop's voice in the call.

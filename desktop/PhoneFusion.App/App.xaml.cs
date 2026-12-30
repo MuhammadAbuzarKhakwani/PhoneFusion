@@ -44,6 +44,10 @@ public partial class App : System.Windows.Application, ITrayActions
     {
         base.OnStartup(e);
 
+        // Layout preview of the dashboard and concepts windows: starts no supervisor, no ADB and no hooks,
+        // and does not take the one-copy lock, so it can run beside a working PhoneFusion (see OsPreview).
+        if (OsPreview.Requested(e.Args)) { OsPreview.Run(this, e.Args); return; }
+
         // One copy per user. If the previous copy died without releasing the lock (seen once: a process
         // left half-exited), Windows reports the lock as abandoned and this copy takes over instead of
         // refusing to start for ever.
@@ -108,7 +112,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 _touch.Log += Log;
                 if (_settings.CallsThroughLaptop)
                 {
-                    _calls = new CallBridge(_supervisor, () => _activeSerial, Log) { EchoGate = _settings.CallEchoGate, Ready = () => _touch?.Ready == true };
+                    _calls = new CallBridge(_supervisor, () => _activeSerial, Log) { EchoGate = _settings.CallEchoGate, MutePhoneMicrophone = _settings.CallMutePhoneMicrophone, Ready = () => _touch?.Ready == true };
                     _calls.Ringing += () => { Log("the phone is ringing"); _tray?.Notify("Incoming call. Answer it in the phone window; the laptop's microphone and speakers take over."); };
                     _calls.Start();
                 }
@@ -659,6 +663,7 @@ public partial class App : System.Windows.Application, ITrayActions
         if (_dashboard is null)
         {
             _dashboard = new DashboardWindow();
+            _dashboard.Attach(LiveSources(), ShowConcept); // the laptop-side panel and the links to the concept pages
             var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             refresh.Tick += (_, _) => { RefreshLinkText(); if (!IsOpen(_mirror)) _dashboard.ClearFrameRate(); };
             _dashboard.IsVisibleChanged += async (_, args) =>
@@ -692,10 +697,40 @@ public partial class App : System.Windows.Application, ITrayActions
     public void ShowConcepts()
     {
         _concepts ??= new ConceptsWindow(_supervisor);
+        _concepts.Use(LiveSources());
         _concepts.Show();
         if (_concepts.WindowState == WindowState.Minimized) _concepts.WindowState = WindowState.Normal;
         _concepts.Activate();
     }
+
+    /// <summary>Opens the concepts window at one page; used by the links on the dashboard.</summary>
+    public void ShowConcept(string id)
+    {
+        ShowConcepts();
+        _concepts!.ShowConcept(id);
+    }
+
+    private OsLive? _osLive;
+
+    /// <summary>
+    /// Where the dashboard and the concepts window read their live figures. Each entry asks the running
+    /// object at the moment of the call, so objects that appear later (the link, the dashboard) are picked up.
+    /// </summary>
+    private OsLive LiveSources() => _osLive ??= new OsLive
+    {
+        Children = () => _supervisor is null ? [] : OsLive.ChildrenOf(_supervisor),
+        Job = () => _supervisor?.JobAccounting,
+        Journal = _supervisor?.Journal,
+        AdbCommands = () => _supervisor is null ? null : (_supervisor.Adb.CommandsRun, _supervisor.Adb.CommandsTimedOut),
+        EngineStartsHeldBack = () => _supervisor?.EngineStartsHeldBack,
+        LatestSample = () => _dashboard is { IsVisible: true } ? _dashboard.LastSample : null,
+        Link = () => _link,
+        SwipeGestures = () => _settings.TouchpadSwipes ? _swipe?.Gestures : null,
+        InCall = () => _calls?.InCall,
+        HoldsSingleInstanceLock = () => _singleInstance is not null,
+        OpenDashboard = ShowDashboard,
+        KillChild = name => _supervisor is not null && OsLive.Kill(_supervisor, name),
+    };
 
     public void ShowStatus()
     {
