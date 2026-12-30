@@ -16,6 +16,8 @@ switch (args.FirstOrDefault())
     case "e5-loopback": await RunE5LoopbackAsync(args.Skip(1).Select(int.Parse).FirstOrDefault(1024)); break;
     case "e11": RunE11(); break;
     case "deadlock": RunDeadlock(); break;
+    case "agent": await PhoneChecks.AgentAsync(args[1], int.Parse(args[2]), args[3], args.Length > 4 ? int.Parse(args[4]) : 4); break;
+    case "link": await PhoneChecks.LinkAsync(int.Parse(args[1])); break;
     default: Console.WriteLine("usage: e10 | e11 | race | deadlock | e5-loopback [megabytes]"); break;
 }
 

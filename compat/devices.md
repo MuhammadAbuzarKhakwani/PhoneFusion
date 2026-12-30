@@ -50,6 +50,18 @@ One section per phone. Results are what was observed on that phone with the buil
 | Phone lost after six forced app restarts in three minutes | Seen once | Phone stopped appearing to ADB until re-plugged. Cause not established |
 | Time for a newly started app to see the phone | 4 to 6 s | The private ADB server has to take over the USB connection |
 
+### Observed on 30 December 2026: first run of the phone-side code
+
+| Check | Result | Detail |
+|---|---|---|
+| Fingerprint unlock (Windows Hello releases the PIN, PhoneFusion types it) | Pass, reported by the user | First attempt failed: `wm dismiss-keyguard` raised the phone's fingerprint prompt, not the PIN pad. A swipe up reaches the pad. The PIN pad itself shows black in the window (Android protects it from capture) |
+| OS2 statistics agent as the shell user | Pass | Started with `app_process` from `/data/local/tmp`. Reports 8 cores with speeds, memory and swap, battery and temperature, and 40 processes with state, priority, nice value and scheduling group (top-app, foreground, background, and others). First sample 0.8 s after start |
+| Agent's own cost | About 16% of one core while sampling every second | To reduce: fewer files read per sample, or a longer interval when the dashboard is hidden |
+| Pressure stall figures | All 0.00 | Not yet established whether that is a quiet phone or files the agent could not read |
+| S1 (part): install the companion over ADB with permissions granted | Pass | `adb install -r -g`, notification permission and battery whitelist all accepted with no prompt on the phone. Notification-listener access is not tested yet: the app has no listener |
+| S14: start the companion's service from the laptop | Pass | `am start-foreground-service`; service is foreground with the connected-device type |
+| Control connection through an ADB forward | Pass | Handshake in 49 ms; heartbeats both ways for 8 s; round trip at or below the 16 ms timer resolution |
+
 ### Not yet tested on this phone
 
 S1 to S4, S6 to S12, S14, S15; wireless links; audio; typing in a non-Latin script; anything needing the companion app.

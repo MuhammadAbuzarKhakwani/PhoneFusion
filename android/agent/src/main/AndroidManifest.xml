@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No components: this package is never installed. It is run with app_process as the shell user. -->
+    <application android:hasCode="true" />
+</manifest>

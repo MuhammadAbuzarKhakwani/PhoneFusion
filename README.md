@@ -1,4 +1,4 @@
-# PhoneFusion
+﻿# PhoneFusion
 
 Use an Android phone from a Windows laptop as a window on the desktop. Operating Systems semester project.
 Scope: `docs/PhoneFusion - Scope and Feature Specification.pdf`. Plan: `docs/DEVELOPMENT_PLAN.md`.
@@ -28,7 +28,11 @@ press **Ctrl+Alt+P** or click the tray icon to open the phone.
 | `desktop/PhoneFusion.App` | Tray host, hotkey, status window |
 | `desktop/PhoneFusion.Tests` | Unit tests and a real-engine integration test |
 | `engine/` | Pinned scrcpy release, unmodified (Apache 2.0), fetched by script |
-| `android/`, `compat/`, `experiments/` | Filled in by later milestones |
+| `android/core` | Kotlin: protocol framing, generated protobuf classes, kernel-statistics parsers (tested on the JVM) |
+| `android/agent` | Statistics agent (OS2), run as the shell user with app_process |
+| `android/app` | PhoneFusion Companion: foreground service and control server |
+| `compat/` | Test devices and what was observed on each |
+| `experiments/` | Raw results (CSV) and tuning scripts |
 
 ## Third-party software
 
