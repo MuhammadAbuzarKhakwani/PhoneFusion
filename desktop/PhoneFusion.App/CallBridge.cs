@@ -173,7 +173,7 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
         {
             var skip = (int)((incoming.BufferedDuration.TotalMilliseconds - 150) * Rate * 2 / 1000) & ~1;
             var scrap = new byte[skip];
-            incoming.Read(scrap, 0, skip);
+            incoming.Read(scrap.AsSpan());
             _skips++;
         }
         Report();
