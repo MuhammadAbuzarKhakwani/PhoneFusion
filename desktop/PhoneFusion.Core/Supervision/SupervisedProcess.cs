@@ -37,6 +37,11 @@ public sealed class SupervisedProcess : IAsyncDisposable
     /// phone being connected again) instead of failing repeatedly and being judged a crash loop.
     /// </summary>
     public Func<CancellationToken, Task>? ReadyGate { get; set; }
+    /// <summary>
+    /// If set, the child's output is delivered here as raw bytes and <see cref="OutputLine"/> carries only
+    /// the supervisor's own messages. For children that write binary data, such as the statistics agent.
+    /// </summary>
+    public Action<ReadOnlyMemory<byte>>? BinaryOutput { get; set; }
     public ProcessPriority Priority { get; set; } = ProcessPriority.Normal;
     public ulong? AffinityMask { get; set; }
 
@@ -101,7 +106,7 @@ public sealed class SupervisedProcess : IAsyncDisposable
             ChildProcess child;
             try
             {
-                child = ChildProcess.Start(_spec(), _job, line => OutputLine?.Invoke(this, line));
+                child = ChildProcess.Start(_spec(), _job, line => OutputLine?.Invoke(this, line), BinaryOutput);
                 if (Priority != ProcessPriority.Normal) child.SetPriority(Priority);
                 if (AffinityMask is { } mask) child.SetAffinity(mask);
             }

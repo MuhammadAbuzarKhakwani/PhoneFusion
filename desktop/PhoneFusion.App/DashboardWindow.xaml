@@ -1,0 +1,219 @@
+<Window x:Class="PhoneFusion.App.DashboardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PhoneFusion dashboard" Width="980" Height="760" MinWidth="720" MinHeight="520"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI"
+        Background="{DynamicResource Page}" Foreground="{DynamicResource Ink}">
+    <Window.Resources>
+        <!-- Light values; DashboardWindow.ApplyTheme replaces them all for dark mode. -->
+        <SolidColorBrush x:Key="Page" Color="#F9F9F9"/>
+        <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+        <SolidColorBrush x:Key="Ink" Color="#191919"/>
+        <SolidColorBrush x:Key="Ink2" Color="#666666"/>
+        <SolidColorBrush x:Key="Grid" Color="#E7E7E7"/>
+        <SolidColorBrush x:Key="Axis" Color="#C2C2C2"/>
+        <SolidColorBrush x:Key="Border" Color="#1A0B0B0B"/>
+        <SolidColorBrush x:Key="Series1" Color="#257DE0"/>
+        <SolidColorBrush x:Key="Series2" Color="#F47230"/>
+        <SolidColorBrush x:Key="Series3" Color="#00B894"/>
+        <SolidColorBrush x:Key="Track" Color="#CCE3FD"/>
+
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16,12"/>
+            <Setter Property="Margin" Value="6"/>
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="Value" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="26"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+        </Style>
+        <Style x:Key="Title" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+    </Window.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="10">
+            <DockPanel Margin="6,4,6,6">
+                <TextBlock x:Name="LinkText" DockPanel.Dock="Right" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="DeviceText" FontSize="18" FontWeight="SemiBold" Text="Waiting for the phone"/>
+            </DockPanel>
+
+            <!-- Headline numbers -->
+            <UniformGrid Rows="1">
+                <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Battery"/>
+                    <TextBlock x:Name="BatteryValue" Style="{StaticResource Value}" Text="–"/>
+                    <TextBlock x:Name="BatteryNote" Style="{StaticResource Label}"/>
+                </StackPanel></Border>
+                <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Processor in use"/>
+                    <TextBlock x:Name="CpuValue" Style="{StaticResource Value}" Text="–"/>
+                    <TextBlock x:Name="CpuNote" Style="{StaticResource Label}"/>
+                </StackPanel></Border>
+                <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Memory in use"/>
+                    <TextBlock x:Name="MemoryValue" Style="{StaticResource Value}" Text="–"/>
+                    <TextBlock x:Name="MemoryNote" Style="{StaticResource Label}"/>
+                </StackPanel></Border>
+                <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Mirror frame rate"/>
+                    <TextBlock x:Name="FpsValue" Style="{StaticResource Value}" Text="–"/>
+                    <TextBlock x:Name="FpsNote" Style="{StaticResource Label}" Text="phone window closed"/>
+                </StackPanel></Border>
+                <Border Style="{StaticResource Card}"><StackPanel>
+                    <TextBlock Style="{StaticResource Label}" Text="Network"/>
+                    <TextBlock x:Name="NetValue" Style="{StaticResource Value}" Text="–"/>
+                    <TextBlock x:Name="NetNote" Style="{StaticResource Label}"/>
+                </StackPanel></Border>
+            </UniformGrid>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="2*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Processor over the last minute: one series, so one hue and no legend -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Title}" Text="Processor in use, last 60 seconds (all cores, %)"/>
+                        <Grid Height="170">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="34"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Canvas x:Name="AxisCanvas" Grid.Column="0"/>
+                            <Canvas x:Name="ChartCanvas" Grid.Column="1" Background="Transparent" ClipToBounds="True"
+                                    MouseMove="OnChartHover" MouseLeave="OnChartLeave" SizeChanged="OnChartResized"/>
+                        </Grid>
+                        <TextBlock x:Name="ChartHoverText" Style="{StaticResource Label}" Margin="34,4,0,0" Text="Point at the chart to read a value"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- One meter per core -->
+                <Border Grid.Column="1" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Title}" Text="Each core"/>
+                        <ItemsControl x:Name="CoreList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,7" ToolTip="{Binding Tip}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="52"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="112"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Ink2}" FontSize="12"/>
+                                        <Grid Grid.Column="1" Height="10" VerticalAlignment="Center">
+                                            <Border Background="{DynamicResource Track}" CornerRadius="3"/>
+                                            <Border Background="{DynamicResource Series1}" CornerRadius="3" HorizontalAlignment="Left" Width="{Binding BarWidth}"/>
+                                        </Grid>
+                                        <TextBlock Grid.Column="2" Text="{Binding Figure}" FontSize="12" TextAlignment="Right"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="2*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Memory: a thin segmented bar with the names and figures listed beside their swatches -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock x:Name="MemoryTitle" Style="{StaticResource Title}" Text="Memory"/>
+                        <Grid x:Name="MemoryBar" Height="12" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="MemUsedCol" Width="1*"/>
+                                <ColumnDefinition Width="2"/>
+                                <ColumnDefinition x:Name="MemCachedCol" Width="1*"/>
+                                <ColumnDefinition Width="2"/>
+                                <ColumnDefinition x:Name="MemFreeCol" Width="1*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="{DynamicResource Series1}" CornerRadius="3"/>
+                            <Border Grid.Column="2" Background="{DynamicResource Series2}" CornerRadius="3"/>
+                            <Border Grid.Column="4" Background="{DynamicResource Series3}" CornerRadius="3"/>
+                        </Grid>
+                        <UniformGrid Rows="1">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource Series1}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MemUsedText" Margin="6,0,0,0" FontSize="12" Text="In use by apps"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource Series2}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MemCachedText" Margin="6,0,0,0" FontSize="12" Text="Cached files"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource Series3}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MemFreeText" Margin="6,0,0,0" FontSize="12" Text="Free"/>
+                            </StackPanel>
+                        </UniformGrid>
+                        <TextBlock x:Name="SwapText" Style="{StaticResource Label}" Margin="0,10,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Title}" Text="Pressure (share of the last 10 s with a task kept waiting)"
+                                   TextWrapping="Wrap"/>
+                        <UniformGrid Rows="1">
+                            <StackPanel><TextBlock Style="{StaticResource Label}" Text="Processor"/><TextBlock x:Name="PressureCpu" FontSize="18" FontWeight="SemiBold" Text="–"/></StackPanel>
+                            <StackPanel><TextBlock Style="{StaticResource Label}" Text="Memory"/><TextBlock x:Name="PressureMemory" FontSize="18" FontWeight="SemiBold" Text="–"/></StackPanel>
+                            <StackPanel><TextBlock Style="{StaticResource Label}" Text="Storage I/O"/><TextBlock x:Name="PressureIo" FontSize="18" FontWeight="SemiBold" Text="–"/></StackPanel>
+                        </UniformGrid>
+                        <TextBlock x:Name="PressureNote" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"
+                                   Text="This phone keeps its pressure figures to the system itself; even the debugging shell is refused."/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock x:Name="ProcessTitle" Style="{StaticResource Title}" Text="Busiest processes"/>
+                    <DataGrid x:Name="ProcessGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Grid}"
+                              Background="Transparent" RowBackground="Transparent" BorderThickness="0" MaxHeight="330"
+                              Foreground="{DynamicResource Ink}" CanUserResizeRows="False" SelectionMode="Single"
+                              AutomationProperties.Name="Process table">
+                        <DataGrid.ColumnHeaderStyle>
+                            <Style TargetType="DataGridColumnHeader">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
+                                <Setter Property="Padding" Value="6,4"/>
+                                <Setter Property="FontSize" Value="12"/>
+                            </Style>
+                        </DataGrid.ColumnHeaderStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Process" Binding="{Binding Name}" Width="2*"/>
+                            <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="70"/>
+                            <DataGridTextColumn Header="CPU % of a core" Binding="{Binding CpuPercent, StringFormat=0.0}" Width="110"/>
+                            <DataGridTextColumn Header="Memory MB" Binding="{Binding MemoryMb}" Width="90"/>
+                            <DataGridTextColumn Header="State" Binding="{Binding State}" Width="100"/>
+                            <DataGridTextColumn Header="Priority" Binding="{Binding Priority}" Width="70"/>
+                            <DataGridTextColumn Header="Nice" Binding="{Binding Nice}" Width="60"/>
+                            <DataGridTextColumn Header="Scheduling group" Binding="{Binding Group}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource Label}" Margin="8,2,8,8" TextWrapping="Wrap"
+                       Text="Figures come from the phone's kernel through an agent running as the debugging shell user. An ordinary app is not allowed to read them."/>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

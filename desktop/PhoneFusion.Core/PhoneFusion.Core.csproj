@@ -10,4 +10,8 @@
     <InternalsVisibleTo Include="PhoneFusion.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\PhoneFusion.Protocol\PhoneFusion.Protocol.csproj" />
+  </ItemGroup>
+
 </Project>

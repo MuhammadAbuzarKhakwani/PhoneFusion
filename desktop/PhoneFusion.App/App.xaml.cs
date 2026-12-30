@@ -24,6 +24,10 @@ public partial class App : System.Windows.Application, ITrayActions
     private PhoneLock? _phoneLock;
     private int _unlocking;
     private ClickWatcher? _clicks;
+    private PhoneStats? _stats;
+    private CompanionLink? _link;
+    private DashboardWindow? _dashboard;
+    private int _linkStarted;
     private long _nextClickCheck;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -52,8 +56,46 @@ public partial class App : System.Windows.Application, ITrayActions
             _vault = new PhoneFusion.Core.Security.PinVault(
                 System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "unlock.json"),
                 HelloKey.SignAsync);
-            _supervisor.Log += (source, line) => { _status.AddLog(source, line); _log.Write(source, line); };
+            _supervisor.Log += (source, line) =>
+            {
+                // Frame-rate lines arrive every second: they feed the dashboard and stay out of the log.
+                if (source == "mirror" && EngineLog.TryParseFps(line, out var fps, out var skipped))
+                {
+                    Dispatcher.BeginInvoke(() => _dashboard?.SetFrameRate(fps, skipped));
+                    return;
+                }
+                _status.AddLog(source, line);
+                _log.Write(source, line);
+            };
             _supervisor.DevicesChanged += devices => _status.SetDeviceStatus(Describe(devices));
+
+            // The phone-side pieces: the companion app's control link and the statistics agent.
+            if (PhonePackages.Find(AppContext.BaseDirectory) is { } packages)
+            {
+                _stats = new PhoneStats(_supervisor, packages);
+                _stats.Sample += sample => Dispatcher.BeginInvoke(() => _dashboard?.Show(sample));
+                using var identity = PhoneFusion.Core.Security.DeviceIdentity.LoadOrCreate(
+                    System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion"));
+                _link = new CompanionLink(_supervisor.Adb, packages, new PhoneFusion.Protocol.V1.Hello
+                {
+                    DeviceId = identity.DeviceId, DeviceName = Environment.MachineName, AppVersion = "0.1",
+                });
+                _link.StateChanged += state => { Log($"phone app: {state}"); Dispatcher.BeginInvoke(RefreshLinkText); };
+                _supervisor.DevicesChanged += devices =>
+                {
+                    if (devices.FirstOrDefault(d => d.State == DeviceState.Device) is { } ready && Interlocked.Exchange(ref _linkStarted, 1) == 0)
+                        _link.Start(ready.Serial);
+                };
+            }
+            else Log("Phone-side packages not found. Build the android folder to enable the dashboard and the phone app.");
+            if (e.Args.Contains("--dashboard"))
+            {
+                var shown = 0;
+                _supervisor.DevicesChanged += devices =>
+                {
+                    if (devices.Any(d => d.State == DeviceState.Device) && Interlocked.Exchange(ref shown, 1) == 0) Dispatcher.BeginInvoke(ShowDashboard);
+                };
+            }
             // "--open" and "--camera=back|front" act as soon as a phone is ready: used by shortcuts and
             // by automated checks.
             var camera = e.Args.FirstOrDefault(a => a.StartsWith("--camera="))?["--camera=".Length..];
@@ -170,6 +212,9 @@ public partial class App : System.Windows.Application, ITrayActions
                 return;
             }
             var pad = await preparing;
+            // If the fingerprint took a while, the phone has put its PIN pad away again (seen after 26 s).
+            // Bring it back before typing; when the pad is still up this returns at the first check.
+            if (helloMs > 3000) pad = await _phoneLock.PrepareAsync(serial);
             var padMs = watch.ElapsedMilliseconds;
             if (pad == PhoneLock.PinPad.NotShowing)
             {
@@ -279,6 +324,53 @@ public partial class App : System.Windows.Application, ITrayActions
         };
     }
 
+    private void RefreshLinkText()
+    {
+        if (_dashboard is null || _link is null) return;
+        var trip = _link.RoundTrip is { } t ? $", round trip {Math.Max(1, t.TotalMilliseconds):0} ms" : "";
+        _dashboard.SetLink($"Phone app: {_link.State}{trip}");
+        if (_link.Peer is { } peer) _dashboard.SetDevice(peer.DeviceName);
+    }
+
+    /// <summary>
+    /// Opens the dashboard and starts the statistics agent. The agent runs only while the dashboard is
+    /// visible: hiding it stops the agent, so an unwatched dashboard costs the phone nothing.
+    /// </summary>
+    public void ShowDashboard()
+    {
+        if (_stats is null) { _tray?.Notify("The dashboard needs the phone-side packages, which were not found."); return; }
+        if (ReadyPhone() is not { } phone) return;
+        if (_dashboard is null)
+        {
+            _dashboard = new DashboardWindow();
+            var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            refresh.Tick += (_, _) => { RefreshLinkText(); if (!IsOpen(_mirror)) _dashboard.ClearFrameRate(); };
+            _dashboard.IsVisibleChanged += async (_, args) =>
+            {
+                try
+                {
+                    if ((bool)args.NewValue)
+                    {
+                        refresh.Start();
+                        var device = _supervisor!.Devices.FirstOrDefault(d => d.State == DeviceState.Device);
+                        if (device is not null) { await _stats.StartAsync(device.Serial); Log("dashboard shown: statistics agent started"); }
+                    }
+                    else
+                    {
+                        refresh.Stop();
+                        await _stats.StopAsync();
+                        Log("dashboard hidden: statistics agent stopped");
+                    }
+                }
+                catch (Exception error) { Log($"dashboard: {error.Message}"); }
+            };
+        }
+        _dashboard.Show();
+        if (_dashboard.WindowState == WindowState.Minimized) _dashboard.WindowState = WindowState.Normal;
+        _dashboard.Activate();
+        RefreshLinkText();
+    }
+
     public void ShowStatus()
     {
         if (_status is null) return;
@@ -292,6 +384,7 @@ public partial class App : System.Windows.Application, ITrayActions
         _hotkey?.Dispose();
         _clicks?.Dispose();
         _tray?.Dispose();
+        if (_link is not null) await _link.DisposeAsync();
         if (_supervisor is not null) await _supervisor.DisposeAsync();
         Shutdown();
     }

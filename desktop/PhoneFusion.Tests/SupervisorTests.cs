@@ -224,6 +224,19 @@ public class EngineTests
         Assert.Contains("--keyboard=uhid", args);
     }
 
+    [Theory]
+    [InlineData("INFO: 57 fps (+7 frames skipped)", true, 57, 7)]
+    [InlineData("INFO: 60 fps", true, 60, 0)]
+    [InlineData("INFO: 0 fps", true, 0, 0)]
+    [InlineData("INFO: Renderer: direct3d11", false, 0, 0)]
+    [InlineData("[server] INFO: Device: [motorola] moto g (Android 15)", false, 0, 0)]
+    public void Frame_rate_is_read_from_the_engine_log(string line, bool isFps, int fps, int skipped)
+    {
+        Assert.Equal(isFps, EngineLog.TryParseFps(line, out var f, out var s));
+        Assert.Equal(fps, f);
+        Assert.Equal(skipped, s);
+    }
+
     [Fact]
     public void Sound_can_stay_on_the_phone_go_to_the_laptop_or_both()
     {

@@ -80,6 +80,30 @@ public sealed class SessionSupervisor : IAsyncDisposable
         return engine;
     }
 
+    /// <summary>
+    /// Runs an ADB command that streams binary data from the phone (the statistics agent), kept alive
+    /// like an engine process: restarted if it dies, and only once the phone is connected again.
+    /// </summary>
+    public SupervisedProcess StartStream(string name, string serial, IReadOnlyList<string> adbArguments,
+        Action<ReadOnlyMemory<byte>> onBytes)
+    {
+        var stream = new SupervisedProcess(name,
+            () => new ProcessSpec(_paths.Adb, ["-s", serial, .. adbArguments]) { Environment = Adb.Environment },
+            _job, ExitHandling.AlwaysRestart, new RestartPolicy { MaxFailures = 20 })
+        {
+            BinaryOutput = onBytes,
+            ReadyGate = async token =>
+            {
+                while (!Devices.Any(d => d.Serial == serial && d.State == DeviceState.Device))
+                    await Task.Delay(250, token).ConfigureAwait(false);
+            },
+        };
+        stream.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
+        lock (_gate) _engines.Add(stream);
+        stream.Start();
+        return stream;
+    }
+
     /// <summary>Closes one window on purpose (for example to reopen it with different settings).</summary>
     public async Task CloseWindowAsync(SupervisedProcess engine)
     {

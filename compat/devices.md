@@ -62,6 +62,17 @@ One section per phone. Results are what was observed on that phone with the buil
 | S14: start the companion's service from the laptop | Pass | `am start-foreground-service`; service is foreground with the connected-device type |
 | Control connection through an ADB forward | Pass | Handshake in 49 ms; heartbeats both ways for 8 s; round trip at or below the 16 ms timer resolution |
 
+### Observed later on 30 December 2026: dashboard
+
+| Check | Result | Detail |
+|---|---|---|
+| Live dashboard (F17) fed by the agent | Pass | Battery, per-core use and speed, memory split, swap, network rate, 40 busiest processes with scheduling group; checked by capturing the window |
+| Companion link kept up by the app itself | Pass | Connected 1.5 s after the phone was detected, with no manual step |
+| Agent's cost after tuning | About 6% of one core | Was 14 to 16%. The process table is now scanned every third sample and the battery is read from two kernel files instead of starting a command each second |
+| Pressure stall figures (`/proc/pressure/*`) | Not available | Permission denied even to the shell user on this phone. The dashboard says so instead of showing zero. The spec's "memory pressure" item cannot be met from these files on this model |
+| Process names | Pass | Full package or class names from the command line; the kernel's short name is only 15 characters and reads "main" for anything started with app_process |
+| Fingerprint unlock when the sensor is touched late | Fail, then changed | With 26 s between the prompt and the touch, the phone had put its PIN pad away and the PIN went nowhere. The pad is now brought back before typing. Not yet re-tested |
+
 ### Not yet tested on this phone
 
 S1 to S4, S6 to S12, S14, S15; wireless links; audio; typing in a non-Latin script; anything needing the companion app.

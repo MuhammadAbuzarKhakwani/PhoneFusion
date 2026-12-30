@@ -82,6 +82,26 @@ object ProcParsers {
             long(14), long(15), long(18).toInt(), long(19).toInt(), long(24))
     }
 
+    /**
+     * A readable process name from /proc/<pid>/cmdline (arguments separated by NUL bytes).
+     * The short name in /proc/<pid>/stat is cut to 15 characters and is just "main" for anything
+     * started with app_process, so the command line is preferred:
+     *   an app                   -> its full package name
+     *   app_process / some.Class -> the class name
+     *   /vendor/bin/hw/daemon    -> daemon
+     * Kernel threads have an empty command line and keep their short name.
+     */
+    fun displayName(cmdline: String?, shortName: String): String {
+        val args = cmdline?.split('\u0000')?.filter { it.isNotBlank() } ?: emptyList()
+        if (args.isEmpty()) return shortName
+        val first = args[0].trim()
+        if (first.substringAfterLast('/').startsWith("app_process")) {
+            val mainClass = args.drop(1).firstOrNull { '.' in it && '/' !in it && !it.startsWith("-") }
+            return mainClass ?: shortName
+        }
+        return first.substringAfterLast('/').ifEmpty { shortName }
+    }
+
     /** Human name for the single-letter state in /proc/<pid>/stat. */
     fun stateName(state: Char): String = when (state) {
         'R' -> "running"

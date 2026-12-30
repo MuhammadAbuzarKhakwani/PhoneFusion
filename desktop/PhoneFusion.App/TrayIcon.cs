@@ -15,6 +15,7 @@ public interface ITrayActions
     void UnlockPhone();
     void SetUpFingerprintUnlock();
     void TurnOffFingerprintUnlock();
+    void ShowDashboard();
     void ShowStatus();
     void Exit();
 }
@@ -30,6 +31,7 @@ public sealed class TrayIcon : IDisposable
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open phone\tCtrl+Alt+P", null, (_, _) => actions.OpenPhone());
+        menu.Items.Add("Dashboard", null, (_, _) => actions.ShowDashboard());
 
         var camera = new ToolStripMenuItem("Camera");
         camera.DropDownItems.Add("Phone camera, back", null, (_, _) => actions.OpenPhoneCamera("back"));

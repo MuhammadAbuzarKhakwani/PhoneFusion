@@ -139,6 +139,51 @@ class ProcParsersTest {
         assertEquals("root", ProcParsers.schedulingGroup("/\n"))
     }
 
+    @Test fun aReadableNameIsTakenFromTheCommandLine() {
+        assertEquals("com.instagram.android", ProcParsers.displayName("com.instagram.android\u0000\u0000", "stagram.android"))
+        assertEquals("com.phonefusion.agent.Main", ProcParsers.displayName("app_process\u0000/\u0000com.phonefusion.agent.Main\u00001000\u0000", "main"))
+        assertEquals("com.genymobile.scrcpy.Server", ProcParsers.displayName("app_process\u0000/\u0000com.genymobile.scrcpy.Server\u00005.2\u0000scid=1\u0000", "main"))
+        assertEquals("qcrilNrd", ProcParsers.displayName("/vendor/bin/hw/qcrilNrd\u0000-c\u00002\u0000", "main"))
+        assertEquals("rcu_preempt", ProcParsers.displayName("", "rcu_preempt"))   // a kernel thread
+        assertEquals("gone", ProcParsers.displayName(null, "gone"))             // exited between the two reads
+    }
+
+    @Test fun aPressureFileTheKernelRefusesIsReportedAsUnavailableNotAsZero() {
+        // Seen on a Motorola with Android 15: /proc/pressure is denied even to the shell user.
+        val files = mapOf("/proc/pressure/memory" to "some avg10=0.00 avg60=0 avg300=0 total=0\n")
+        val sample = StatsSampler({ files[it] }, { emptyList() }).sample(1)
+        assertEquals(StatsSampler.UNAVAILABLE, sample.pressureCpuAvg10, 0f)
+        assertEquals(0f, sample.pressureMemoryAvg10, 0f)
+        assertEquals(StatsSampler.UNAVAILABLE, sample.pressureIoAvg10, 0f)
+    }
+
+    @Test fun theProcessTableIsScannedOnlyEveryFewSamplesAndRepeatedInBetween() {
+        var statReads = 0
+        val sampler = StatsSampler(
+            { path -> if (path == "/proc/5/stat") { statReads++; "5 (app) S 1 2 3 0 -1 0 0 0 0 0 10 0 0 0 20 0 1 0 100 1000 50 0" } else null },
+            { listOf(5) }, processEvery = 3)
+        val counts = (0 until 7).map { sampler.sample(it.toLong()).processesCount }
+        assertEquals(List(7) { 1 }, counts)   // every sample still carries the table
+        assertEquals(3, statReads)            // but it was read at samples 0, 3 and 6 only
+    }
+
+    @Test fun batteryComesFromTheKernelFilesWithoutStartingAProcessWhenTheyExist() {
+        var commands = 0
+        val files = mapOf("/sys/class/power_supply/battery/capacity" to "81\n", "/sys/class/power_supply/battery/temp" to "305\n")
+        val sampler = StatsSampler({ files[it] }, { emptyList() }, { commands++; null })
+        val sample = sampler.sample(1)
+        assertEquals(81, sample.batteryPercent)
+        assertEquals(30.5f, sample.batteryTempC, 0.01f)
+        assertEquals(0, commands)
+    }
+
+    @Test fun withoutThoseFilesTheBatteryCommandRunsOnlyOccasionally() {
+        var commands = 0
+        val sampler = StatsSampler({ null }, { emptyList() }, { commands++; "  level: 64\n  temperature: 289\n" })
+        repeat(31) { assertEquals(64, sampler.sample(it.toLong()).batteryPercent) }
+        assertEquals(2, commands) // at the first sample and again at the thirty-first
+    }
+
     @Test fun theSamplerTurnsTwoReadingsIntoRatesAndRanksTheBusiestProcessFirst() {
         fun pid(pid: Int, name: String, utime: Long) = "$pid ($name) R 1 2 3 0 -1 0 0 0 0 0 $utime 0 0 0 20 0 1 0 100 1000 ${pid * 10} 0"
         var files = mapOf(
@@ -146,7 +191,7 @@ class ProcParsersTest {
             "/proc/pressure/memory" to "some avg10=3.50 avg60=1 avg300=1 total=1\n",
             "/proc/1/stat" to pid(1, "init", 10), "/proc/77/stat" to pid(77, "encoder", 100), "/proc/77/cpuset" to "/top-app\n",
         )
-        val sampler = StatsSampler({ files[it] }, { listOf(1, 77, 404) }, { if (it == "dumpsys battery") "  level: 64\n  temperature: 289\n" else null })
+        val sampler = StatsSampler({ files[it] }, { listOf(1, 77, 404) }, { if (it == "dumpsys battery") "  level: 64\n  temperature: 289\n" else null }, processEvery = 1)
 
         val first = sampler.sample(1000)
         assertEquals(2, first.coresCount)
