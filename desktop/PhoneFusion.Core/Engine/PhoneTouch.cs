@@ -103,6 +103,31 @@ public sealed class PhoneTouch(SessionSupervisor supervisor, PhonePackages packa
         return (waiting.Task.Result - sent) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
 
+    /// <summary>Presses and releases one Android key (key code) on the phone.</summary>
+    public void Key(int code)
+    {
+        var stream = _process?.Input;
+        if (stream is null) return;
+        try { lock (_write) { stream.Write(Encoding.ASCII.GetBytes($"K {code}\n")); stream.Flush(); } }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { /* the injector is restarting */ }
+    }
+
+    /// <summary>One straight finger stroke between two points (screen fractions), paced in real time.</summary>
+    public async Task SwipeAsync(double x1, double y1, double x2, double y2, int milliseconds)
+    {
+        const int steps = 8;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Send('D', x1, y1, 0);
+        for (var i = 1; i <= steps; i++)
+        {
+            var at = milliseconds * i / steps;
+            var wait = at - (int)watch.ElapsedMilliseconds;
+            if (wait > 0) await Task.Delay(wait).ConfigureAwait(false);
+            Send('M', x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps, at);
+        }
+        Send('U', x2, y2, milliseconds + 2);
+    }
+
     /// <summary>Finger down, moved or lifted at a point given as fractions of the screen (0 to 1).</summary>
     public void Send(char action, double x, double y, double? sinceDownMs = null)
     {

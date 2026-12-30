@@ -170,3 +170,17 @@ app drawer; down (same four) opens the notifications; sideways gentle stays on t
 strong move exactly one page each, including two strong flicks in a row. One stroke per command, 14 of 14.
 Also fixed: a single late finger event could end a stroke early, and the remainder turned a second page.
 Not tested: the user's own fingers with this scaling.
+
+## Lock screen: black picture and slow unlock, 2026-12-30
+
+- Black picture after a swipe on the locked phone: reproduced. A swipe up brings the PIN pad, and Android 15
+  hides the pad from screen capture (the mirror shows black with only the navigation bar). Not a fault of the
+  mirror and not avoidable while the pad is up. With a saved PIN, swipes on the locked phone are now kept from
+  the phone and raise the fingerprint prompt instead.
+- Slow unlock after the fingerprint: asking the phone whether its PIN pad is showing takes about 1 s per
+  question (measured 992-1125 ms), and the old path asked at least once, often several times.
+  One injected swipe brings the pad within 120 ms; digits typed by the injector 300 ms after the swipe all
+  landed in the PIN field (3 of 3 runs: awake a while, asleep, just woken; three digits typed, counted, deleted).
+- Quick unlock in a real use: fingerprint accepted to PIN typed 0.5 s, unlocked confirmed 1.5 s after the
+  fingerprint. Old path the same evening: 2.6 s, 6.7 s and one failure. The first two quick attempts did not
+  open the phone (cause not found) and fell back to the old path; the fallback remains.

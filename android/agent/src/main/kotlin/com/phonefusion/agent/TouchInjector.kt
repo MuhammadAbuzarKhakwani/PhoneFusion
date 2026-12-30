@@ -49,6 +49,18 @@ object TouchInjector {
             val parts = line.trim().split(' ')
             // "P n": answer at once, so the laptop can time the command path on its own.
             if (parts.size == 2 && parts[0] == "P") { println("PONG ${parts[1]}"); System.out.flush(); continue }
+            // "K code": press and release one key (used to wake the phone and to type the PIN at its pad).
+            if (parts.size == 2 && parts[0] == "K") {
+                val code = parts[1].toIntOrNull() ?: continue
+                try {
+                    val now = SystemClock.uptimeMillis()
+                    for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                        val key = android.view.KeyEvent(now, now, action, code, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD)
+                        if (inject.invoke(manager, key, ASYNC) == false) { println("REFUSED key $code"); System.out.flush() }
+                    }
+                } catch (e: Throwable) { println("ERROR key ${e.javaClass.simpleName}: ${e.cause?.message ?: e.message}"); System.out.flush() }
+                continue
+            }
             if (parts.size != 3 && parts.size != 4) continue
             // Optional 4th field: milliseconds since the finger went down, as timed on the laptop.
             // Commands can arrive in bunches; stamping events with their arrival time would then squash

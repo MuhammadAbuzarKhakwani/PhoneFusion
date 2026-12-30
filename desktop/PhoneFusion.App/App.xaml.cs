@@ -30,6 +30,7 @@ public partial class App : System.Windows.Application, ITrayActions
     private CompanionLink? _link;
     private DashboardWindow? _dashboard;
     private TouchRipple? _ripple;
+    private long _nextSwipeWake;
     private WirelessLink? _wireless;
     private string? _activeSerial; // the connection the phone-side pieces are running over
     private readonly SemaphoreSlim _moving = new(1, 1);
@@ -228,6 +229,18 @@ public partial class App : System.Windows.Application, ITrayActions
         var passed = 0;
         if (_settings.TouchpadSwipes) _clicks.Wheel = (window, point, delta, horizontal) =>
         {
+            // A swipe on a sleeping or locked phone does what a click there does: wake it and offer the
+            // fingerprint prompt.
+            if ((_phoneScreenOn == false || _phoneLocked == true) && Environment.TickCount64 >= _nextSwipeWake)
+            {
+                _nextSwipeWake = Environment.TickCount64 + 1500;
+                Dispatcher.BeginInvoke(OnPhoneWindowClicked);
+            }
+            // On the lock screen a swipe up brings the phone's PIN pad, and Android hides that pad from
+            // any screen capture: the window goes black (reported by the user, reproduced). When the
+            // laptop can unlock the phone itself, the swipe is therefore not passed on; the fingerprint
+            // prompt above is the way in. Without a saved PIN it is passed on, as the pad is then needed.
+            if (_phoneLocked == true && _activeSerial is { } locked && _vault?.Has(Known(locked)) == true) return true;
             var taken = _swipe.OnWheel(window, point, delta, horizontal);
             if (!taken && Interlocked.Increment(ref passed) <= 200)
                 _log?.Write("swipe", $"left to the engine: {(horizontal ? "sideways" : "vertical")} wheel delta {delta} (injector ready: {_touch?.Ready})");
@@ -252,6 +265,27 @@ public partial class App : System.Windows.Application, ITrayActions
                     var (cx, cy) = EngineWindow.Centre(window);
                     _ripple?.ShowAt(cx, cy);
                     Log($"test ripple at {cx},{cy}");
+                    return;
+                }
+                if (request[0] == "quick-dry")
+                {
+                    // The quick unlock sequence with three harmless digits and no Enter, then a look at the PIN field.
+                    Task.Run(async () =>
+                    {
+                        var serial = _activeSerial!;
+                        var watch = Stopwatch.StartNew();
+                        _touch!.Key(224);
+                        if (_phoneScreenOn == false) await Task.Delay(250);
+                        await _touch.SwipeAsync(0.5, 0.85, 0.5, 0.25, 120);
+                        await Task.Delay(300);
+                        foreach (var code in new[] { 8, 9, 10 }) { _touch.Key(code); await Task.Delay(25); }
+                        var typed = watch.ElapsedMilliseconds;
+                        await Task.Delay(300);
+                        var (_, xml) = await _supervisor!.Adb.ShellAsync(serial, "uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1; cat /data/local/tmp/ui.xml");
+                        var field = System.Text.RegularExpressions.Regex.Match(xml, "text=\"([^\"]*)\"[^>]*resource-id=\"com.android.systemui:id/pinEntry\"");
+                        foreach (var _ in new[] { 1, 2, 3 }) { _touch.Key(67); await Task.Delay(60); }
+                        Log($"quick dry run: screen was {(_phoneScreenOn == false ? "off" : "on")}, typed at {typed} ms, PIN field {(field.Success ? $"holds {field.Groups[1].Value.Length} characters" : "not found (no PIN pad)")}; digits deleted again");
+                    });
                     return;
                 }
                 if (request[0] == "ping")
@@ -378,7 +412,7 @@ public partial class App : System.Windows.Application, ITrayActions
         {
             _nextWake = Environment.TickCount64 + 1500;
             Log("click on a sleeping phone: waking it");
-            _ = _supervisor!.Adb.ShellAsync(phone.Serial, "input keyevent KEYCODE_WAKEUP");
+            if (_touch?.Ready == true) _touch.Key(224); else _ = _supervisor!.Adb.ShellAsync(phone.Serial, "input keyevent KEYCODE_WAKEUP");
         }
 
         if (_vault is null || Volatile.Read(ref _unlocking) != 0 || Environment.TickCount64 < _nextClickCheck) return;
@@ -430,7 +464,11 @@ public partial class App : System.Windows.Application, ITrayActions
             // While the fingerprint prompt is on screen, bring the phone to its PIN pad. Nothing is typed
             // until the fingerprint is accepted, and by then the pad is usually already waiting.
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var preparing = _phoneLock.PrepareAsync(serial);
+            // With the touch injector running, nothing needs preparing: it can swipe and type in a few
+            // milliseconds once the fingerprint is accepted. Without it, the slower commands start now.
+            var quick = _touch?.Ready == true;
+            if (quick) _touch!.Key(224); // wake the phone, so the lock screen is visible behind the prompt
+            var preparing = quick ? null : _phoneLock.PrepareAsync(serial);
             var pin = await _vault!.RevealAsync(Known(serial));
             var helloMs = watch.ElapsedMilliseconds;
             if (pin is null)
@@ -439,10 +477,35 @@ public partial class App : System.Windows.Application, ITrayActions
                 _tray?.Notify("Unlock cancelled. If Windows Hello was reset, set up fingerprint unlock again.");
                 return;
             }
-            var pad = await preparing;
+            if (_touch?.Ready == true) // checked now, not at the prompt: at start-up the injector comes up a moment after the prompt
+            {
+                // The quick way. Measured on the phone: one swipe up brings the PIN pad within 120 ms,
+                // while merely asking the phone whether the pad is showing takes a full second. So the
+                // pad is not asked about: swipe, a short pause for it to settle, type, then check the
+                // result (that check takes under 0.1 s). If the phone is still locked, the slower,
+                // step-by-step way below takes over.
+                _touch.Key(224);
+                if (_phoneScreenOn == false) await Task.Delay(250);
+                await _touch.SwipeAsync(0.5, 0.85, 0.5, 0.25, 120);
+                await Task.Delay(220); // digits typed 300 ms after the swipe were all accepted in tests; 220 keeps a margin
+                foreach (var digit in pin) { _touch.Key(7 + (digit - '0')); await Task.Delay(25); }
+                _touch.Key(66); // Enter
+                var typedMs = watch.ElapsedMilliseconds;
+                for (var i = 0; i < 12; i++)
+                {
+                    if (!await _phoneLock.IsLockedAsync(serial))
+                    {
+                        Log($"phone unlocked the quick way (fingerprint accepted at {helloMs} ms, PIN typed at {typedMs} ms, done at {watch.ElapsedMilliseconds} ms)");
+                        return;
+                    }
+                    await Task.Delay(60);
+                }
+                Log("the quick unlock did not open the phone; trying step by step");
+            }
+            var pad = preparing is null ? await _phoneLock.PrepareAsync(serial) : await preparing;
             // If the fingerprint took a while, the phone has put its PIN pad away again (seen after 26 s).
             // Bring it back before typing; when the pad is still up this returns at the first check.
-            if (helloMs > 3000) pad = await _phoneLock.PrepareAsync(serial);
+            if (preparing is not null && helloMs > 3000) pad = await _phoneLock.PrepareAsync(serial);
             var padMs = watch.ElapsedMilliseconds;
             if (pad == PhoneLock.PinPad.NotShowing)
             {
