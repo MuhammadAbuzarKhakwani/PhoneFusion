@@ -30,7 +30,7 @@ public partial class App : System.Windows.Application, ITrayActions
     private CompanionLink? _link;
     private DashboardWindow? _dashboard;
     private TouchRipple? _ripple;
-    private long _nextSwipeWake;
+    private long _nextSwipeWake, _nextLockCheck;
     private WirelessLink? _wireless;
     private string? _activeSerial; // the connection the phone-side pieces are running over
     private readonly SemaphoreSlim _moving = new(1, 1);
@@ -240,7 +240,23 @@ public partial class App : System.Windows.Application, ITrayActions
             // any screen capture: the window goes black (reported by the user, reproduced). When the
             // laptop can unlock the phone itself, the swipe is therefore not passed on; the fingerprint
             // prompt above is the way in. Without a saved PIN it is passed on, as the pad is then needed.
-            if (_phoneLocked == true && _activeSerial is { } locked && _vault?.Has(Known(locked)) == true) return true;
+            if (_phoneLocked == true && _activeSerial is { } locked && _vault?.Has(Known(locked)) == true)
+            {
+                // "Locked" is what the phone last reported, and it does not always report being unlocked
+                // (seen: after an unlock from the laptop no report came, and every swipe was then kept
+                // back). So the belief is checked against the phone itself, at most once a second; a
+                // wrong belief costs one swipe, not all of them.
+                if (Environment.TickCount64 >= _nextLockCheck)
+                {
+                    _nextLockCheck = Environment.TickCount64 + 1000;
+                    _ = Task.Run(async () =>
+                    {
+                        try { if (!await _phoneLock!.IsLockedAsync(locked)) { _phoneLocked = false; Log("the phone turned out to be unlocked: swipes go through again"); } }
+                        catch (Exception) { /* the phone went away; the next swipe asks again */ }
+                    });
+                }
+                return true;
+            }
             var taken = _swipe.OnWheel(window, point, delta, horizontal);
             if (!taken && Interlocked.Increment(ref passed) <= 200)
                 _log?.Write("swipe", $"left to the engine: {(horizontal ? "sideways" : "vertical")} wheel delta {delta} (injector ready: {_touch?.Ready})");
@@ -495,6 +511,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 {
                     if (!await _phoneLock.IsLockedAsync(serial))
                     {
+                        _phoneLocked = false; // known at first hand; the phone's own report may never come
                         Log($"phone unlocked the quick way (fingerprint accepted at {helloMs} ms, PIN typed at {typedMs} ms, done at {watch.ElapsedMilliseconds} ms)");
                         return;
                     }
@@ -514,6 +531,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 return;
             }
             var unlocked = await _phoneLock.EnterPinAsync(serial, pin);
+            if (unlocked) _phoneLocked = false;
             Log($"{(unlocked ? "phone unlocked" : "the phone did not accept the saved PIN")} " +
                 $"(fingerprint accepted at {helloMs} ms, PIN pad ready at {padMs} ms, done at {watch.ElapsedMilliseconds} ms)");
             if (!unlocked) _tray?.Notify("The phone did not accept the saved PIN. Has it changed?");

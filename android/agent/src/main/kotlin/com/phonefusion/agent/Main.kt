@@ -1,4 +1,4 @@
-package com.phonefusion.agent
+﻿package com.phonefusion.agent
 
 import com.phonefusion.core.StatsSampler
 import java.io.BufferedOutputStream
@@ -18,6 +18,9 @@ object Main {
     fun main(args: Array<String>) {
         // "touch": inject finger touches from commands on standard input (see TouchInjector).
         if (args.firstOrNull() == "touch") { TouchInjector.verbose = args.contains("verbose"); TouchInjector.run(); return }
+        // "call-probe" / "call": call audio through the laptop (see CallAudio).
+        if (args.firstOrNull() == "call-probe") { CallAudio.probe(); return }
+        if (args.firstOrNull() == "call") { CallAudio.run(); return }
         val intervalMs = args.firstOrNull { it.toLongOrNull() != null }?.toLong()?.coerceIn(200, 60_000) ?: 1000
         val once = args.contains("--once")
 

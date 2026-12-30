@@ -184,3 +184,14 @@ Not tested: the user's own fingers with this scaling.
 - Quick unlock in a real use: fingerprint accepted to PIN typed 0.5 s, unlocked confirmed 1.5 s after the
   fingerprint. Old path the same evening: 2.6 s, 6.7 s and one failure. The first two quick attempts did not
   open the phone (cause not found) and fell back to the old path; the fallback remains.
+
+## Call audio through the laptop: feasibility probe, 2026-12-30 (no call made)
+
+Asked of the phone by the agent running as the debugging user (Android 15, API 35):
+- The debugging user holds CALL_AUDIO_INTERCEPTION, CAPTURE_AUDIO_OUTPUT, MODIFY_AUDIO_ROUTING, ANSWER_PHONE_CALLS, CALL_PHONE.
+- Telephony audio devices: 1 output (send path), 1 input (receive path). The audio policy lists telephony_tx, telephony_rx and an in-call music output.
+- AudioManager.isPstnCallAudioInterceptable(): true.
+- Asking for the far-end recorder and the into-call player outside a call: both refused with "not available in mode MODE_NORMAL",
+  that is, refused for not being in a call, not for lack of permission.
+Not tested: anything during a real call. Whether sound actually flows both ways is unknown until then.
+Windows' own hands-free API was refused to an ordinary program (access denied by system); that route is not used.
