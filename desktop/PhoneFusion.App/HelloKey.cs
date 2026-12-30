@@ -28,7 +28,11 @@ public static class HelloKey
                 opened = await KeyCredentialManager.RequestCreateAsync(Name, KeyCredentialCreationOption.FailIfExists);
             if (opened.Status != KeyCredentialStatus.Success) return null;
 
-            var signed = await opened.Credential.RequestSignAsync(CryptographicBuffer.CreateFromByteArray(challenge));
+            using var promptClosed = new CancellationTokenSource();
+            var signing = opened.Credential.RequestSignAsync(CryptographicBuffer.CreateFromByteArray(challenge)).AsTask();
+            _ = EngineWindow.BringHelloPromptForwardAsync(promptClosed.Token); // otherwise it opens behind the phone window
+            var signed = await signing;
+            promptClosed.Cancel();
             return signed.Status == KeyCredentialStatus.Success ? signed.Result.ToArray() : null;
         }
         catch (Exception) { return null; }

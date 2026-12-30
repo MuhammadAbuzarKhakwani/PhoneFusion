@@ -9,6 +9,8 @@ public sealed class Settings
 {
     public AudioRoute Sound { get; set; } = AudioRoute.Laptop;
     public string Quality { get; set; } = QualityPreset.Balanced.Name;
+    /// <summary>While the phone window is open, switch the phone's own screen off again whenever it wakes.</summary>
+    public bool KeepPhoneScreenOff { get; set; } = true;
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "settings.json");

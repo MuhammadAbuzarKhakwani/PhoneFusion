@@ -29,6 +29,15 @@ enum MessageType {
   CHUNK_DATA = 53;   // raw bytes, not a protobuf message
   CREDIT = 54;
   FILE_DONE = 55;
+  // Control channel, continued
+  DEVICE_STATE = 60;
+}
+
+// Sent by the phone when it connects and whenever its screen or lock state changes, so the laptop
+// never has to poll for it.
+message DeviceState {
+  bool screen_on = 1;   // the phone is awake (interactive), whether or not its panel is lit
+  bool locked = 2;      // the lock screen is showing
 }
 
 enum Capability {

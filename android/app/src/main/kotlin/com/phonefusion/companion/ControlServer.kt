@@ -30,7 +30,15 @@ class ControlServer(
     private val deviceName: String,
     private val appVersion: String,
     private val onState: (String) -> Unit,
+    private val onConnected: () -> Unit = {},
 ) {
+    private val senders = java.util.concurrent.CopyOnWriteArrayList<(Int, ByteArray) -> Unit>()
+
+    /** Sends a message to the connected laptop, if there is one. Never throws. */
+    fun sendToAll(type: Int, payload: ByteArray) {
+        for (send in senders) try { send(type, payload) } catch (_: Exception) { }
+    }
+
     companion object {
         const val PORT = 38917
         const val PROTOCOL_VERSION = 1
@@ -95,6 +103,9 @@ class ControlServer(
                 if (peer.protocolVersion != PROTOCOL_VERSION) throw ProtocolException("laptop speaks protocol version ${peer.protocolVersion}")
                 if (peer.deviceId.isEmpty()) throw ProtocolException("Hello has no device identifier")
                 onState("Connected to ${peer.deviceName.ifEmpty { "laptop" }}")
+                val sender: (Int, ByteArray) -> Unit = { type, payload -> send(type, payload) }
+                senders.add(sender)
+                try { onConnected() } catch (_: Exception) { }
 
                 val beating = thread(name = "pf-heartbeat", isDaemon = true) {
                     try {
@@ -119,6 +130,7 @@ class ControlServer(
                         }
                     }
                 } finally {
+                    senders.remove(sender)
                     beating.interrupt()
                 }
             }

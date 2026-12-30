@@ -81,6 +81,12 @@ public partial class App : System.Windows.Application, ITrayActions
                     DeviceId = identity.DeviceId, DeviceName = Environment.MachineName, AppVersion = "0.1",
                 });
                 _link.StateChanged += state => { Log($"phone app: {state}"); Dispatcher.BeginInvoke(RefreshLinkText); };
+                _link.MessageReceived += message =>
+                {
+                    if (message.Type != PhoneFusion.Protocol.V1.MessageType.DeviceState) return;
+                    var state = message.Parse(PhoneFusion.Protocol.V1.DeviceState.Parser);
+                    Dispatcher.BeginInvoke(() => OnPhoneState(state.ScreenOn, state.Locked));
+                };
                 _supervisor.DevicesChanged += devices =>
                 {
                     if (devices.FirstOrDefault(d => d.State == DeviceState.Device) is { } ready && Interlocked.Exchange(ref _linkStarted, 1) == 0)
@@ -88,6 +94,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 };
             }
             else Log("Phone-side packages not found. Build the android folder to enable the dashboard and the phone app.");
+            if (e.Args.Contains("--concepts")) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowConcepts);
             if (e.Args.Contains("--dashboard"))
             {
                 var shown = 0;
@@ -174,11 +181,44 @@ public partial class App : System.Windows.Application, ITrayActions
     /// </summary>
     private void OnPhoneWindowClicked()
     {
-        if (_vault is null || Volatile.Read(ref _unlocking) != 0 || Environment.TickCount64 < _nextClickCheck) return;
         var phone = _supervisor?.Devices.FirstOrDefault(d => d.State == DeviceState.Device);
-        if (phone is null || !_vault.Has(phone.Serial)) return;
+        if (phone is null) return;
+
+        // A sleeping phone ignores taps on its screen, so the first click in the window wakes it.
+        // (Reported by the user: after the phone's own double-tap-to-sleep, clicking did nothing.)
+        if (_phoneScreenOn == false && Environment.TickCount64 >= _nextWake)
+        {
+            _nextWake = Environment.TickCount64 + 1500;
+            Log("click on a sleeping phone: waking it");
+            _ = _supervisor!.Adb.ShellAsync(phone.Serial, "input keyevent KEYCODE_WAKEUP");
+        }
+
+        if (_vault is null || Volatile.Read(ref _unlocking) != 0 || Environment.TickCount64 < _nextClickCheck) return;
+        if (!_vault.Has(phone.Serial) || _phoneLocked == false) return; // known to be unlocked: nothing to ask
         _nextClickCheck = Environment.TickCount64 + 3000;
         _ = UnlockAsync(phone.Serial, askIfNotLocked: false);
+    }
+
+    private bool? _phoneScreenOn, _phoneLocked; // null until the phone app has reported
+    private long _nextWake;
+
+    /// <summary>
+    /// The phone reported that it woke, slept, locked or unlocked. While the phone window is open its
+    /// physical screen is meant to stay dark, so each time the phone wakes (a tap on it, its power
+    /// button, or a wake from the laptop) the panel is switched off again.
+    /// </summary>
+    private void OnPhoneState(bool screenOn, bool locked)
+    {
+        var woke = screenOn && _phoneScreenOn == false;
+        _phoneScreenOn = screenOn;
+        _phoneLocked = locked;
+        Log($"phone: {(screenOn ? "awake" : "asleep")}, {(locked ? "locked" : "unlocked")}");
+        if (!woke || !_settings.KeepPhoneScreenOff || !IsOpen(_mirror) || _mirror!.ProcessId is not { } engine) return;
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            await Task.Delay(600); // let the wake finish, or the phone turns the panel straight back on
+            if (IsOpen(_mirror) && EngineWindow.TurnPhoneScreenOff(engine)) Log("phone woke while mirrored: its screen switched off again");
+        });
     }
 
     public void UnlockPhone()
@@ -369,6 +409,16 @@ public partial class App : System.Windows.Application, ITrayActions
         if (_dashboard.WindowState == WindowState.Minimized) _dashboard.WindowState = WindowState.Normal;
         _dashboard.Activate();
         RefreshLinkText();
+    }
+
+    private ConceptsWindow? _concepts;
+
+    public void ShowConcepts()
+    {
+        _concepts ??= new ConceptsWindow(_supervisor);
+        _concepts.Show();
+        if (_concepts.WindowState == WindowState.Minimized) _concepts.WindowState = WindowState.Normal;
+        _concepts.Activate();
     }
 
     public void ShowStatus()

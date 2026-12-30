@@ -37,17 +37,36 @@ class LinkService : Service() {
 
     private var server: ControlServer? = null
 
+    // Tells the laptop the moment the phone wakes, sleeps or is unlocked, so it never has to poll.
+    private val screenEvents = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = pushDeviceState()
+    }
+
+    private fun pushDeviceState() {
+        val power = getSystemService(android.os.PowerManager::class.java)
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+        val state = com.phonefusion.protocol.v1.DeviceState.newBuilder()
+            .setScreenOn(power.isInteractive).setLocked(keyguard.isKeyguardLocked).build()
+        server?.sendToAll(com.phonefusion.protocol.v1.MessageType.DEVICE_STATE_VALUE, state.toByteArray())
+    }
+
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL_ID, "Connection to laptop", NotificationManager.IMPORTANCE_LOW))
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(screenEvents, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(screenEvents, filter)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         show("Starting")
         if (server == null) {
             val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
-            server = ControlServer(deviceId(this), "${Build.MANUFACTURER} ${Build.MODEL}", version) { state -> show(state) }.also { it.start() }
+            server = ControlServer(deviceId(this), "${Build.MANUFACTURER} ${Build.MODEL}", version,
+                onState = { state -> show(state) }, onConnected = { pushDeviceState() }).also { it.start() }
         }
         return START_STICKY
     }
@@ -69,6 +88,7 @@ class LinkService : Service() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(screenEvents) } catch (_: Exception) { }
         server?.stop()
         server = null
         status = "Not running"

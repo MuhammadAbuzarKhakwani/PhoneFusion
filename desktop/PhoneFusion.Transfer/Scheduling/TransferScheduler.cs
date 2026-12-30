@@ -17,6 +17,8 @@ public sealed class JobState
     public double? Completion { get; internal set; }
     /// <summary>Time during which at least one chunk of this job was on the link.</summary>
     public double ActiveTime { get; internal set; }
+    /// <summary>When the job last joined the ready queue: its arrival, or the end of its latest chunk.</summary>
+    public double QueuedAt { get; internal set; }
     internal double ActiveSince;
     internal long LastServedTick;
     internal double LastServedTime;
@@ -30,6 +32,7 @@ public sealed class JobState
         _chunkSize = chunkSize;
         ChunkCount = (int)Math.Max(1, (job.SizeBytes + chunkSize - 1) / chunkSize);
         LastServedTime = job.Arrival;
+        QueuedAt = job.Arrival;
         if (alreadyDone is not null && alreadyDone.Count == ChunkCount)
         {
             // A resumed transfer: chunks the receiver already holds are never dispatched.
@@ -136,6 +139,7 @@ public sealed class TransferScheduler
         {
             var job = grant.State;
             job.CompletedChunks++;
+            job.QueuedAt = now;
             if (--job.InFlight == 0) job.ActiveTime += now - job.ActiveSince;
             if (job.IsDone) job.Completion = now;
         }

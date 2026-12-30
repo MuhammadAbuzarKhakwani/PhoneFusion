@@ -37,13 +37,7 @@ public partial class DashboardWindow : Window
     /// <summary>Dark mode uses the palette's own dark steps, chosen for the dark surface, not an inverted light theme.</summary>
     private void ApplyTheme()
     {
-        var light = (int)(Microsoft.Win32.Registry.GetValue(
-            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) ?? 1) != 0;
-        if (light) return;
-        void Set(string key, string hex) => Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
-        Set("Page", "#0B0B0B"); Set("Surface", "#191919"); Set("Ink", "#EFEFEF"); Set("Ink2", "#9C9C9C");
-        Set("Grid", "#303030"); Set("Axis", "#474747"); Set("Border", "#1AFFFFFF");
-        Set("Series1", "#338CED"); Set("Series2", "#E76624"); Set("Series3", "#00A888"); Set("Track", "#0E3D7E");
+        Theme.Apply(this);
     }
 
     public void SetDevice(string name) => DeviceText.Text = name;

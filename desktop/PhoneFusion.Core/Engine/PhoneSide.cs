@@ -147,10 +147,14 @@ public sealed class CompanionLink(Adb adb, PhonePackages packages, Hello localHe
     /// <summary>Installs the companion over ADB if it is missing, grants what can be granted, and starts its service.</summary>
     private async Task EnsureCompanionAsync(string serial)
     {
-        var (_, path) = await adb.ShellAsync(serial, $"pm path {PhonePackages.CompanionPackage}").ConfigureAwait(false);
-        if (!path.Contains("package:"))
+        // Installed, and the same build as the one this laptop carries? The installed package's size is
+        // compared with the local file: a cheap check that also updates the phone after a new build.
+        var (_, path) = await adb.ShellAsync(serial,
+            $"p=$(pm path {PhonePackages.CompanionPackage} | head -n 1); p=${{p#package:}}; [ -n \"$p\" ] && stat -c %s \"$p\"").ConfigureAwait(false);
+        var installedSize = long.TryParse(path.Trim(), out var size) ? size : -1;
+        if (installedSize != new FileInfo(packages.Companion).Length)
         {
-            Set("installing the phone app");
+            Set(installedSize < 0 ? "installing the phone app" : "updating the phone app");
             var (code, output) = await adb.RunAsync(TimeSpan.FromSeconds(90), "-s", serial, "install", "-r", "-g", packages.Companion).ConfigureAwait(false);
             if (code != 0 || !output.Contains("Success")) throw new IOException("could not install the phone app: " + Regex.Replace(output, @"\s+", " ").Trim());
             await adb.ShellAsync(serial, $"pm grant {PhonePackages.CompanionPackage} android.permission.POST_NOTIFICATIONS; dumpsys deviceidle whitelist +{PhonePackages.CompanionPackage}").ConfigureAwait(false);
