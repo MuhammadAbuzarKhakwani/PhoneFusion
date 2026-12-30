@@ -15,6 +15,8 @@ public sealed record ProcessSpec(string Executable, IReadOnlyList<string> Argume
 {
     public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
     public string? WorkingDirectory { get; init; }
+    /// <summary>Give the child a pipe as its standard input, so the parent can write commands to it.</summary>
+    public bool StdinPipe { get; init; }
 }
 
 /// <summary>
@@ -31,6 +33,9 @@ public sealed class ChildProcess : IDisposable
 
     public int Id { get; }
     public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
+
+    /// <summary>The child's standard input, when it was started with <see cref="ProcessSpec.StdinPipe"/>.</summary>
+    public Stream? Input { get; private set; }
 
     /// <summary>Completes with the exit code when the process has ended and its output is drained.</summary>
     public Task<int> Exited => _exit;
@@ -77,7 +82,15 @@ public sealed class ChildProcess : IDisposable
         if (!Win32.CreatePipe(out var read, out var write, ref inherit, 0)) throw new Win32Exception();
         // The parent's end of the pipe must not leak into the child, or the pipe never reports end-of-file.
         Win32.SetHandleInformation(read, Win32.HANDLE_FLAG_INHERIT, 0);
-        var nul = Win32.CreateFile("NUL", Win32.GENERIC_READ, Win32.FILE_SHARE_READ_WRITE, ref inherit,
+        // Standard input: a pipe the parent writes to, or the null device.
+        SafeFileHandle nul;
+        SafeFileHandle? inputWrite = null;
+        if (spec.StdinPipe)
+        {
+            if (!Win32.CreatePipe(out nul, out inputWrite, ref inherit, 0)) throw new Win32Exception();
+            Win32.SetHandleInformation(inputWrite, Win32.HANDLE_FLAG_INHERIT, 0); // our end stays ours
+        }
+        else nul = Win32.CreateFile("NUL", Win32.GENERIC_READ, Win32.FILE_SHARE_READ_WRITE, ref inherit,
             Win32.OPEN_EXISTING, 0, IntPtr.Zero);
 
         var startup = new Win32.STARTUPINFOEX();
@@ -152,6 +165,7 @@ public sealed class ChildProcess : IDisposable
             throw;
         }
         var child = new ChildProcess(info.hProcess, info.dwProcessId, read, onOutputLine, onOutputBytes);
+        if (inputWrite is not null) child.Input = new FileStream(inputWrite, FileAccess.Write, 1, isAsync: false);
         Win32.ResumeThread(info.hThread);
         Win32.CloseHandle(info.hThread);
         return child;

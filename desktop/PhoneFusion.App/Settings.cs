@@ -12,12 +12,10 @@ public sealed class Settings
     /// <summary>While the phone window is open, switch the phone's own screen off again whenever it wakes.</summary>
     public bool KeepPhoneScreenOff { get; set; } = true;
     /// <summary>Turn two-finger touchpad movement into a finger drag on the phone, instead of mouse-wheel scrolling.</summary>
-    /// Off by default: the present implementation moves the real pointer, and an automated test of it
-    /// (wheel events injected by another program) deadlocked inside Windows' input system twice, leaving
-    /// processes that could not be ended. It stays off until swipes are injected on the phone instead.
-    public bool TouchpadSwipes { get; set; } = false;
+    /// The drag is injected on the phone; nothing on the laptop's own pointer is moved.
+    public bool TouchpadSwipes { get; set; } = true;
     /// <summary>Window pixels the virtual finger moves per unit of touchpad movement.</summary>
-    public double SwipeSensitivity { get; set; } = 0.5;
+    public double SwipeSensitivity { get; set; } = 0.6;
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "settings.json");

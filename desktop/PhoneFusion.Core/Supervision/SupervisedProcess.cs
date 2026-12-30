@@ -65,6 +65,9 @@ public sealed class SupervisedProcess : IAsyncDisposable
 
     public int? ProcessId { get { lock (_gate) return _current?.Id; } }
 
+    /// <summary>The running instance's standard input, if its specification asked for a pipe; otherwise null.</summary>
+    public Stream? Input { get { lock (_gate) return _current?.Input; } }
+
     public (ulong Read, ulong Written) GetIoBytes()
     {
         lock (_gate) return _current?.GetIoBytes() ?? (0, 0);

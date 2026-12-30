@@ -16,6 +16,8 @@ import java.io.File
 object Main {
     @JvmStatic
     fun main(args: Array<String>) {
+        // "touch": inject finger touches from commands on standard input (see TouchInjector).
+        if (args.firstOrNull() == "touch") { TouchInjector.verbose = args.contains("verbose"); TouchInjector.run(); return }
         val intervalMs = args.firstOrNull { it.toLongOrNull() != null }?.toLong()?.coerceIn(200, 60_000) ?: 1000
         val once = args.contains("--once")
 

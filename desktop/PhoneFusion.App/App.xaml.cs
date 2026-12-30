@@ -25,6 +25,7 @@ public partial class App : System.Windows.Application, ITrayActions
     private int _unlocking;
     private ClickWatcher? _clicks;
     private TouchpadSwipe? _swipe;
+    private PhoneTouch? _touch;
     private PhoneStats? _stats;
     private CompanionLink? _link;
     private DashboardWindow? _dashboard;
@@ -80,6 +81,8 @@ public partial class App : System.Windows.Application, ITrayActions
             if (PhonePackages.Find(AppContext.BaseDirectory) is { } packages)
             {
                 _stats = new PhoneStats(_supervisor, packages);
+                _touch = new PhoneTouch(_supervisor, packages);
+                _touch.Log += Log;
                 _stats.Sample += sample => Dispatcher.BeginInvoke(() => _dashboard?.Show(sample));
                 using var identity = PhoneFusion.Core.Security.DeviceIdentity.LoadOrCreate(
                     System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion"));
@@ -97,7 +100,14 @@ public partial class App : System.Windows.Application, ITrayActions
                 _supervisor.DevicesChanged += devices =>
                 {
                     if (devices.FirstOrDefault(d => d.State == DeviceState.Device) is { } ready && Interlocked.Exchange(ref _linkStarted, 1) == 0)
+                    {
                         _link.Start(ready.Serial);
+                        _ = Task.Run(async () =>
+                        {
+                            try { await _touch.StartAsync(ready.Serial); }
+                            catch (Exception error) { Log($"touch injector could not start: {error.Message}"); }
+                        });
+                    }
                 };
             }
             else Log("Phone-side packages not found. Build the android folder to enable the dashboard and the phone app.");
@@ -136,9 +146,33 @@ public partial class App : System.Windows.Application, ITrayActions
         // A click on the phone window while the phone is locked offers the laptop's fingerprint prompt.
         _clicks = new ClickWatcher(() => _mirror is { } m && m.State == SupervisedState.Running ? m.ProcessId : null,
             () => Dispatcher.BeginInvoke(OnPhoneWindowClicked));
-        // Two-finger touchpad movement becomes a real finger drag on the phone (see TouchpadSwipe).
-        _swipe = new TouchpadSwipe { Sensitivity = _settings.SwipeSensitivity };
+        // Two-finger touchpad movement becomes a real finger drag, injected on the phone (see TouchpadSwipe).
+        _swipe = new TouchpadSwipe(() => _touch?.Ready == true ? _touch.Screen : null, (action, x, y) => _touch?.Send(action, x, y))
+        {
+            Sensitivity = _settings.SwipeSensitivity,
+        };
         if (_settings.TouchpadSwipes) _clicks.Wheel = _swipe.OnWheel;
+
+        // "--test-hooks": lets an automated check ask for a swipe by writing its direction to a file.
+        if (e.Args.Contains("--test-hooks"))
+        {
+            var trigger = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhoneFusion", "test-swipe.txt");
+            var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            poll.Tick += (_, _) =>
+            {
+                if (!System.IO.File.Exists(trigger)) return;
+                string[] request;
+                try { request = System.IO.File.ReadAllText(trigger).Trim().Split(' '); System.IO.File.Delete(trigger); } catch (System.IO.IOException) { return; }
+                if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } pid) { Log("test swipe: the phone window is not open"); return; }
+                IntPtr window;
+                try { using var engine = Process.GetProcessById(pid); window = engine.MainWindowHandle; } catch (ArgumentException) { return; }
+                var total = request.Length > 1 && int.TryParse(request[1], out var t) ? t : 500;
+                var duration = request.Length > 2 && int.TryParse(request[2], out var d) ? d : 350;
+                Log($"test swipe {request[0]} (total {total}, {duration} ms), injector ready: {_touch?.Ready}");
+                Task.Run(() => _swipe.Simulate(window, request[0], total, duration));
+            };
+            poll.Start();
+        }
         if (!_hotkey.Registered) Log("Ctrl+Alt+P is taken by another program; use the tray icon.");
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {

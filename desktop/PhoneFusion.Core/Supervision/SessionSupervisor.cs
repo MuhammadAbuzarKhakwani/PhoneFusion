@@ -104,6 +104,28 @@ public sealed class SessionSupervisor : IAsyncDisposable
         return stream;
     }
 
+    /// <summary>
+    /// Runs a program on the phone through "adb shell" with a pipe to its standard input, so the laptop
+    /// can send it commands (the touch injector). Supervised like every other child.
+    /// </summary>
+    public SupervisedProcess StartInteractive(string name, string serial, string shellCommand, Action<string> onLine)
+    {
+        var child = new SupervisedProcess(name,
+            () => new ProcessSpec(_paths.Adb, ["-s", serial, "shell", shellCommand]) { Environment = Adb.Environment, StdinPipe = true },
+            _job, ExitHandling.AlwaysRestart, new RestartPolicy { MaxFailures = 20 })
+        {
+            ReadyGate = async token =>
+            {
+                while (!Devices.Any(d => d.Serial == serial && d.State == DeviceState.Device))
+                    await Task.Delay(250, token).ConfigureAwait(false);
+            },
+        };
+        child.OutputLine += (p, line) => { if (line.StartsWith("[supervisor]")) Log?.Invoke(p.Name, line); else onLine(line); };
+        lock (_gate) _engines.Add(child);
+        child.Start();
+        return child;
+    }
+
     /// <summary>Closes one window on purpose (for example to reopen it with different settings).</summary>
     public async Task CloseWindowAsync(SupervisedProcess engine)
     {

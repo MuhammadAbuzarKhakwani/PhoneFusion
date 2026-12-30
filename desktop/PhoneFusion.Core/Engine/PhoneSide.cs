@@ -47,8 +47,7 @@ public sealed class PhoneStats(SessionSupervisor supervisor, PhonePackages packa
     public async Task StartAsync(string serial, int intervalMs = 1000)
     {
         if (_stream is not null) return;
-        var (code, output) = await supervisor.Adb.RunAsync(TimeSpan.FromSeconds(30), "-s", serial, "push", packages.Agent, PhonePackages.AgentOnPhone).ConfigureAwait(false);
-        if (code != 0) throw new IOException("could not copy the statistics agent to the phone: " + output.Trim());
+        await AgentFile.EnsureAsync(supervisor.Adb, serial, packages).ConfigureAwait(false);
 
         var reader = new DelimitedReader<StatsSample>(StatsSample.Parser);
         _stream = supervisor.StartStream("agent", serial,
@@ -149,12 +148,11 @@ public sealed class CompanionLink(Adb adb, PhonePackages packages, Hello localHe
     {
         // Installed, and the same build as the one this laptop carries? The installed package's size is
         // compared with the local file: a cheap check that also updates the phone after a new build.
-        var (_, path) = await adb.ShellAsync(serial,
-            $"p=$(pm path {PhonePackages.CompanionPackage} | head -n 1); p=${{p#package:}}; [ -n \"$p\" ] && stat -c %s \"$p\"").ConfigureAwait(false);
-        var installedSize = long.TryParse(path.Trim(), out var size) ? size : -1;
-        if (installedSize != new FileInfo(packages.Companion).Length)
+        var (_, path) = await adb.ShellAsync(serial, $"pm path {PhonePackages.CompanionPackage} | head -n 1").ConfigureAwait(false);
+        var installedAt = path.Trim().StartsWith("package:") ? path.Trim()["package:".Length..] : "";
+        if (!await AgentFile.SameOnPhoneAsync(adb, serial, packages.Companion, installedAt).ConfigureAwait(false))
         {
-            Set(installedSize < 0 ? "installing the phone app" : "updating the phone app");
+            Set(installedAt.Length == 0 ? "installing the phone app" : "updating the phone app");
             var (code, output) = await adb.RunAsync(TimeSpan.FromSeconds(90), "-s", serial, "install", "-r", "-g", packages.Companion).ConfigureAwait(false);
             if (code != 0 || !output.Contains("Success")) throw new IOException("could not install the phone app: " + Regex.Replace(output, @"\s+", " ").Trim());
             await adb.ShellAsync(serial, $"pm grant {PhonePackages.CompanionPackage} android.permission.POST_NOTIFICATIONS; dumpsys deviceidle whitelist +{PhonePackages.CompanionPackage}").ConfigureAwait(false);
