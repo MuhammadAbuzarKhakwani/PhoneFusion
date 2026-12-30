@@ -230,3 +230,12 @@ Not yet heard by anyone after the fix. Phone-microphone-off option: built, not y
   silence the laptop's voice on this phone; it is now the default.
 - Echo: still heard. The microphone was closed only 11-38% of the time while the far end spoke (a 250 ms hold).
   Hold raised to 650 ms and the trigger lowered; not yet heard.
+
+## Calls through the laptop: parked, 2026-12-31
+
+Decision by the user: leave it in progress; calls use the phone's own microphone and speaker for now. The setting
+CallsThroughLaptop is off by default. State when parked: both directions clear in a real call; Windows' echo
+cancellation is not offered by the test laptop's sound driver (Conexant), so only the microphone-closing method
+is available there; the last test's repeating echo came through the second phone's speaker in the same room and
+its lag from the home Wi-Fi (gaps up to 1.1 s), so it says little about a real call. Open: echo handling, a
+headphones switch, answer and hang-up controls, behaviour on other phones.
