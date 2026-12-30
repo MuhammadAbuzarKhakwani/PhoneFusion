@@ -169,13 +169,19 @@ object CallAudio {
      *
      * Nothing is printed unless "verbose" is given: errors would travel in the same pipe as the sound.
      */
-    fun run(verbose: Boolean) {
+    fun run(verbose: Boolean, mutePhoneMic: Boolean = false) {
         fun say(text: String) { if (verbose) { System.err.println(text); System.err.flush() } }
         var manager: AudioManager? = null
+        var wasMuted: Boolean? = null
         try {
             manager = audioManager(shellContext())
+            // The phone's own microphone stays live during a call. With the laptop's microphone in use
+            // as well, the far end hears the speaker twice, a moment apart, and hears the laptop's
+            // speakers through the phone. On request it is switched off for the call and put back after.
+            if (mutePhoneMic) { wasMuted = manager.isMicrophoneMute; manager.isMicrophoneMute = true }
             stream(manager, ::say)
         } catch (e: Throwable) { say("FAILED ${describe(e)}") }
+        try { if (wasMuted == false) manager?.isMicrophoneMute = false } catch (_: Throwable) { }
         try { manager?.setParameters("incall_music_enabled=false") } catch (_: Throwable) { }
         System.exit(0) // the audio service keeps helper threads alive; leave explicitly
     }

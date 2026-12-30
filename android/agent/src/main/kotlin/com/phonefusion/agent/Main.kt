@@ -20,7 +20,7 @@ object Main {
         if (args.firstOrNull() == "touch") { TouchInjector.verbose = args.contains("verbose"); TouchInjector.run(); return }
         // "call-probe" / "call": call audio through the laptop (see CallAudio).
         if (args.firstOrNull() == "call-probe") { CallAudio.probe(); return }
-        if (args.firstOrNull() == "call") { CallAudio.run(args.contains("verbose")); return }
+        if (args.firstOrNull() == "call") { CallAudio.run(args.contains("verbose"), args.contains("mute-mic")); return }
         if (args.firstOrNull() == "uplink-test") { CallAudio.uplinkTest(); return }
         if (args.firstOrNull() == "pipe-test") { CallAudio.pipeTest(args.contains("audio")); return }
         val intervalMs = args.firstOrNull { it.toLongOrNull() != null }?.toLong()?.coerceIn(200, 60_000) ?: 1000

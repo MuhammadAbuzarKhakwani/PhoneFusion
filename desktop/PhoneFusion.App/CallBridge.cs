@@ -44,6 +44,12 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
     public bool EchoGate { get; set; } = true;
     /// <summary>How far above the line's own noise the caller must be before the microphone is closed (16-bit scale).</summary>
     public int GateLevel { get; set; } = 250;
+    /// <summary>
+    /// Switch the phone's own microphone off for the call, so the far end hears the user once (through the
+    /// laptop) and not the room a second time through the phone. Off by default until it is confirmed on
+    /// a phone that this does not also silence the laptop's sound going into the call.
+    /// </summary>
+    public bool MutePhoneMicrophone { get; set; }
     /// <summary>Strength at which the caller is played on the laptop (1 = as delivered by the phone).</summary>
     public double PlaybackGain { get; set; } = 0.55;
 
@@ -111,13 +117,13 @@ public sealed class CallBridge(SessionSupervisor supervisor, Func<string?> seria
                 _lastPieceAt = 0; _windowStart = 0; _windowBytes = 0; _windowClipped = 0; _windowSum = 0; _worstGap = 0; _micSum = 0; _micBytes = 0; _micGated = 0;
 
                 _agent = supervisor.StartDuplex("call", device,
-                    $"CLASSPATH={PhoneFusion.Core.Engine.PhonePackages.AgentOnPhone} app_process / com.phonefusion.agent.Main call",
+                    $"CLASSPATH={PhoneFusion.Core.Engine.PhonePackages.AgentOnPhone} app_process / com.phonefusion.agent.Main call{(MutePhoneMicrophone ? " mute-mic" : "")}",
                     OnFromCall);
 
                 _microphone = new WaveInEvent { WaveFormat = Voice, BufferMilliseconds = 20 };
                 _microphone.DataAvailable += OnMicrophone;
                 _microphone.StartRecording();
-                log("call connected: using the laptop's microphone and speakers" + (EchoGate ? " (microphone closes while the caller speaks)" : ""));
+                log("call connected: using the laptop's microphone and speakers" + (MutePhoneMicrophone ? ", phone's own microphone off" : "") + (EchoGate ? " (microphone closes while the caller speaks)" : ""));
             }
             catch (Exception e)
             {
