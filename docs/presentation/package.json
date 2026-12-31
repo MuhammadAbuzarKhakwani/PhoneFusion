@@ -1,0 +1,7 @@
+﻿{
+  "name": "phonefusion-presentation",
+  "private": true,
+  "description": "Generator for the PhoneFusion operating-systems presentation",
+  "scripts": { "build": "node build-deck.js" },
+  "dependencies": { "pptxgenjs": "^4.0.1" }
+}
