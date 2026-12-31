@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PhoneFusion slide guide</title>
-<meta name="claude:search" content="A study guide for the PhoneFusion presentation. It goes through all 26 slides one by one in very easy English: what to say, what the slide means, what to point at, the hard words explained, and short answers to likely questions. It then explains the app's OS monitor box by box. A long page of cards with a list at the top.">
+<meta name="claude:search" content="A study guide for the PhoneFusion presentation. It goes through all 26 slides one by one in very easy English: what to say, what the slide means, what to point at, the hard words explained, and short answers to likely questions. It then explains the app's OS monitor: each of its four tabs in full, and every box of the live dashboard. A long page of cards with a list at the top.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap" rel="stylesheet">
 <style>
@@ -22,18 +22,8 @@
   --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
   --body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --paper: #0e151c; --card: #16212b; --ink: #e8eef3; --soft: #a3b1be; --line: #2b3a48;
-    --accent: #5fd3c8; --accent-soft: #123a38; --ask: #f0b866; --ask-soft: #3a2a12;
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #0e151c; --card: #16212b; --ink: #e8eef3; --soft: #a3b1be; --line: #2b3a48;
-  --accent: #5fd3c8; --accent-soft: #123a38; --ask: #f0b866; --ask-soft: #3a2a12;
-}
+/* One theme on purpose: this guide is always white, whatever the device is set to. */
+:root { color-scheme: light; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
@@ -96,13 +86,16 @@ footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--lin
 
   <div id="slides" style="display:flex;flex-direction:column;gap:22px"></div>
 
-  <div class="part" id="os-monitor">The OS monitor, explained box by box</div>
+  <div class="part" id="os-monitor">The OS monitor</div>
   <section class="how" aria-label="About the OS monitor">
     <h3>What the OS monitor is</h3>
     <p>It is the dark screen inside the app. Open the app, click <b>OS monitor</b> on the left. It shows the whole system working, live. Every box has a small label in capital letters. That label is the operating system idea the box shows.</p>
-    <p>There are <b>5 tabs</b> at the top: Live dashboard, Scheduling, In parallel, Deadlock, Processes. The <b>Full view</b> button hides the menus so it fills the screen. Press Esc to go back.</p>
+    <p>There are <b>4 tabs</b> at the top: Live dashboard, Scheduling, Deadlock, Processes. The <b>Full view</b> button hides the menus so it fills the screen. Press Esc to go back.</p>
     <p class="lead">Rule for every box: the numbers are real and change by themselves. When nothing is happening, the box says <b>idle</b>. When the phone refuses to give a number, it says <b>not readable here</b>. It never shows a fake number.</p>
   </section>
+  <div class="part" id="os-tabs">The four tabs of the OS monitor</div>
+  <div id="tabs" style="display:flex;flex-direction:column;gap:22px"></div>
+  <div class="part" id="os-boxes">The Live dashboard, box by box</div>
   <div id="monitor" style="display:flex;flex-direction:column;gap:22px"></div>
 
   <footer>
@@ -423,38 +416,67 @@ const MONITOR = [
    idea:"A system log. Operating systems keep one too.",
    ask:[["What does a yellow triangle mean?","A warning. Something failed, and the line says what."]] },
 
- { id:"mon-tab-sched", title:"Tab: Scheduling", tag:"TAB", where:"Second tab at the top",
-   say:"This is the scheduling view in full size.",
-   see:["Add files button and the Policy list.","A big bar chart of which file was sent when.","A table: one row for each file with its times and a check mark.","Below: Which policy suits these files, the comparison of all seven policies."],
-   nums:[["Response","Arrived to first start."],["Waiting","Time spent not being sent."],["Turnaround","Arrived to finished."],["Pre-empted","How many times it was stopped for another file."],["Check","SHA-256 matches means the file arrived perfectly."],["Measured row","What really happened."],["Simulated rows","What would have happened with the other policies."]],
-   idea:"CPU scheduling, with the seven policies.",
-   ask:[["How do I change the policy?","Pick another one in the Policy list. The next files use it."]] },
-
- { id:"mon-tab-par", title:"Tab: In parallel", tag:"TAB", where:"Third tab at the top",
-   say:"This shows the threads and buffers working at the same time while a file is sent.",
-   see:["For each file: reader, then a buffer, then hash, then a buffer, then send.","Slots filling up in each buffer.","The words BLOCKED: buffer full when a thread must wait.","The pool squares and a chart of buffer use."],
-   nums:[["reader","Reads the file from the disk."],["hash","Works out the file's fingerprint."],["send","Sends the piece to the phone."]],
-   idea:"Concurrency, the producer-consumer problem, and back-pressure.",
-   ask:[["When should I open this tab?","While a file is being sent. With no file it is empty."]] },
-
- { id:"mon-tab-dead", title:"Tab: Deadlock", tag:"TAB", where:"Fourth tab at the top",
-   say:"This shows a deadlock being made, found and fixed, and then prevented.",
-   see:["A drawing of threads and locks.","Two buttons: Provoke with ordering OFF, and Provoke with ordering ON."],
-   nums:[["Ordering OFF","Two threads take the locks in opposite order. A red circle appears. That is the deadlock. Then one thread gives up and both finish."],["Ordering ON","The same test, but the wrong-order request is refused. No circle can form."]],
-   idea:"Deadlock: detection, recovery and prevention. It is marked as a demonstration.",
-   ask:[["Is this the real product deadlocking?","No. It is a safe demonstration with real threads and the real lock manager. The product itself always uses ordering."]] },
-
- { id:"mon-tab-proc", title:"Tab: Processes", tag:"TAB", where:"Fifth tab at the top",
-   say:"Here I can end a child process and watch it come back.",
-   see:["A table of the parent and its children.","Controls for priority and processor cores.","A button: End it and watch."],
-   nums:[["Priority","How important Windows treats the process. You can set it lower or higher and Windows shows the new value."],["Affinity","Which processor cores the process may use."],["End it and watch","Kills the chosen child for real. The view then shows the exit code, the waiting time, and the time until a new process is running."]],
-   idea:"Process management and process priority.",
-   ask:[["Is it safe to press End it and watch?","Yes. The phone picture stops for a second or two and comes back by itself. It asks you to confirm first."]] },
 ];
+
+// The four tabs of the OS monitor, each explained in full.
+const TABS = [
+ { id:"tab-dashboard", n:"Tab 1", title:"Live dashboard", idea:"Everything at once: processes, pipes, scheduling, synchronisation, memory, deadlock, the kernel.",
+   say:"This one screen shows the whole system working, live.",
+   forWhat:["This is the main screen. It is dark and has many boxes.","Use it to show that the whole project is running, all at the same time.","It is the best screen to leave open while you talk."],
+   screen:["Top bar: phone name, how it is connected, speed of the link, and a green OK.","Left side: three boxes about the phone. Processor, memory, and running programs.","Centre: the system map on top. Below it the file queue, the buffers, the memory pool and the locks.","Right side: three boxes about the laptop. Child processes, threads, and connection charts.","Bottom: a diary of events, newest first."],
+   cols:[["Small label on each box","The operating system idea that box shows, for example SCHEDULER or MEMORY."],["A moving dot on a line","Data is really flowing through that pipe right now."],["idle","Nothing is happening in that box at the moment. This is honest, not an error."],["not readable here","The phone refused to give that number."]],
+   steps:["Click OS monitor on the left of the app.","The Live dashboard tab opens first.","Click Full view to fill the screen. Press Esc to go back.","To make the centre boxes move, send a few files from the Send files page."],
+   ask:[["Is this a video or a recording?","No. It is live. The numbers change every second while the app runs."],["Do I need to explain every box?","No. Point at three: the system map, the file queue, and the child processes. The other boxes are explained further down this page if someone asks."]] },
+
+ { id:"tab-scheduling", n:"Tab 2", title:"Scheduling", idea:"CPU scheduling. The link to the phone is the processor, and each file is a process.",
+   say:"Here files take turns on the link, exactly like processes take turns on a processor.",
+   forWhat:["This tab is about choosing who goes next.","Only one file can use the link at one time. The scheduler chooses the next file.","You can change the rule it uses and see what happens."],
+   screen:["Top row: the Add files button, the Policy list, a priority list for new files, Cancel all, and Clear finished.","One line that explains the policy you chose, in plain words.","The link status: which file is being sent now, and the ready queue of files waiting.","The big coloured bar. Each colour is one file. It shows which file used the link, second by second.","Small marks on the bar: a triangle where a file arrived, a line where a file was stopped for another one.","A table with one row for each file.","A line of averages under the table.","At the bottom: Which policy suits these files? A table that compares all seven policies."],
+   cols:[["Size","How big the file is. This is its burst time."],["State","Waiting, sending, checking, or done."],["Arrived","The clock time when you added the file."],["Response","From arriving to the first moment it started. Short is good."],["Waiting","Total time the file sat without being sent."],["Turnaround","From arriving to completely finished."],["On the link","Time the file was really being sent."],["Rate","Speed while it was being sent."],["Pre-empted","How many times it was stopped so a shorter file could go."],["Check","SHA-256 matches means the file on the phone is exactly the same as on the laptop."],["Measured row","In the bottom table: what really happened with your files."],["Simulated rows","What the program calculates would have happened under each other policy."]],
+   steps:["Choose the policy SRTF.","Click Add files and pick one big file, about 20 MB.","While it is sending, add two small files.","Watch the bar: the big file stops, the small ones go first, then the big one continues.","Read out the waiting and turnaround times from the table.","Scroll down and show which policy the app recommends.","Optional: click Clear finished, choose Round Robin, and send again to see the files take turns."],
+   ask:[["What are the seven policies?","FCFS, SJF, SRTF, LJF, LRTF, Round Robin, and Priority with ageing."],["What is one time slice here?","One chunk of the file, 256 KB. After every chunk the scheduler can choose again."],["Is the comparison table real?","The top row is real. The other rows are a simulation using your real files, and the screen says so."],["Why does a tiny file not finish instantly?","Each file needs a short moment to open a connection to the phone before the first byte goes."]] },
+
+ { id:"tab-deadlock", n:"Tab 3", title:"Deadlock", idea:"Deadlock: prevention by lock ordering, and a demonstration of detection and recovery.",
+   say:"My product prevents deadlock with one rule, and this tab also shows a deadlock being found and fixed.",
+   forWhat:["A deadlock is when two threads each wait for a lock the other one holds. Both wait forever.","The top half of this tab shows the two real locks of the product, live.","The bottom half lets you make a deadlock on purpose, safely, to show what would happen."],
+   screen:["A drawing: rectangles are locks, circles are threads.","A solid arrow means: this lock is held by that thread.","A dashed arrow means: this thread is waiting for that lock.","A closed circle of arrows is a deadlock.","A table with the two locks: transfer table and phone folder.","One line with the rule and two counters.","Two buttons under the heading Provoke a deadlock."],
+   cols:[["Lock","The name of the lock. Transfer table protects the list of files. Phone folder protects naming and renaming files on the phone."],["Rank","The order number. A thread must take rank 10 before rank 20, never the other way."],["Held by, now","Which thread has the lock at this moment, or free."],["Times taken","How many times the lock has been taken."],["Times a thread had to wait","How many times a thread found it busy and waited."],["Requests refused","Wrong-order requests that were stopped. It should be 0."],["Cycles found","Deadlocks found. It should be 0."]],
+   steps:["First point at the two counters: refused 0 and cycles 0. Say: the product has never deadlocked.","Click Provoke with ordering OFF.","Watch the drawing step by step: two threads each take one lock, then each asks for the other one.","A red circle of arrows appears. That is the deadlock.","The lock manager finds it, tells one thread to let go, and both finish. The times are shown beside each step.","Now click Provoke with ordering ON.","The second thread's request is refused at once. No circle can form."],
+   ask:[["Is the real product deadlocking when I press the button?","No. The button uses two separate test threads and a separate lock manager of the same kind. File sending is not touched."],["What are the four conditions for deadlock?","Mutual exclusion, hold and wait, no pre-emption, and circular wait. Lock ordering removes circular wait."],["Why not the Banker's algorithm?","It needs to know the most each thread will ever ask for, before it starts. This program does not know that."],["Who is the victim?","The thread that is told to give up its lock, wait a moment, and try again."]] },
+
+ { id:"tab-processes", n:"Tab 4", title:"Processes", idea:"Process management: creating, watching, changing and restarting processes.",
+   say:"These are the real processes of my app, as Windows reports them, and I can end one and watch it come back.",
+   forWhat:["This tab shows the parent process and every child it started.","You can change how important a child is.","You can end a child on purpose and watch the supervisor bring it back."],
+   screen:["A table: the first row is PhoneFusion, the parent. The rows under it are its children.","A line with Windows' own count of processes in the job object.","A row of controls: choose a child, set its priority class, set which cores it may use.","The button: End it and watch the supervisor bring it back.","A summary line for this run.","A list of the latest events, with times."],
+   cols:[["PID","The number Windows gave this process."],["Parent","The PID of the process that started it. For every child it is PhoneFusion's PID."],["State","Running, starting, waiting to restart, or stopped."],["Priority class","How important Windows treats it: Below normal, Normal, Above normal, High."],["Cores allowed","Which processor cores it may run on. All 8 means any core."],["CPU time","Total processor time it has used."],["Memory","How much memory it uses."],["Restarts","How many times it has been restarted."],["Last exit","The exit code from the last time it ended. 0 is normal."],["Pipe: read / written","How many bytes came from this child through its pipe, and how many were sent to it."],["Job object count","How many processes were created in the box, how many are alive, how many ended."]],
+   steps:["Point at the Parent column: every child has the same parent.","In Child, choose mirror.","Set Priority class to Below normal and click Set. The table shows the new value. Set it back to Normal.","Click End it and watch the supervisor bring it back. Confirm.","The phone picture stops for a moment.","Read out what the screen shows: the exit code, the waiting time, and how fast a new process was running.","Point at the new PID. It is a different number: a new process."],
+   ask:[["Is it safe to end a process in a demo?","Yes. It comes back by itself in about half a second, and the picture returns in about two seconds."],["Why does the child have a new PID after restart?","Because it is a completely new process. The old one is gone."],["What if the app itself crashes?","Windows closes all the children, because they are in one job object. Nothing is left behind."],["What does changing the priority do?","It tells the Windows scheduler to give that process less or more processor time."]] },
+];
+
+const tabsOut = document.getElementById('tabs');
+const olist = items => { const o = document.createElement('ol'); o.style.margin = '0'; o.style.paddingLeft = '22px'; o.style.display = 'grid'; o.style.gap = '5px'; items.forEach(x => o.append(el('li', null, x))); return o; };
+TABS.forEach(tb => {
+  const card = el('article'); card.id = tb.id;
+  const head = el('div', 'head'); head.append(el('h2', null, tb.title), el('span', 'time', tb.n)); card.append(head);
+  const say = el('p', 'say'); say.append(el('span', null, 'Say this')); say.append(document.createTextNode(tb.say)); card.append(say);
+  const forWhat = el('section'); forWhat.append(el('h3', null, 'What this tab is for'));
+  const u1 = el('ul'); tb.forWhat.forEach(x => u1.append(el('li', null, x))); forWhat.append(u1); card.append(forWhat);
+  const screen = el('section'); screen.append(el('h3', null, 'The screen, from top to bottom'), olist(tb.screen)); card.append(screen);
+  const cols = el('section'); cols.append(el('h3', null, 'What each thing means'));
+  const dl = el('dl'); tb.cols.forEach(([w, d]) => { const row = el('div', 'word'); row.append(el('dt', null, w + ': '), el('dd', null, d)); dl.append(row); });
+  cols.append(dl); card.append(cols);
+  const steps = el('section'); steps.append(el('h3', null, 'How to show it, step by step'), olist(tb.steps)); card.append(steps);
+  const idea = el('section'); idea.append(el('h3', null, 'The OS idea'), el('p', null, tb.idea)); card.append(idea);
+  const qa = el('section', 'qa'); qa.append(el('h3', null, 'If they ask'));
+  tb.ask.forEach(([q, ans]) => { const row = el('div'); row.append(el('p', 'q', q), el('p', 'a', ans)); qa.append(row); });
+  card.append(qa);
+  tabsOut.append(card);
+});
 
 const mon = document.getElementById('monitor');
 const sep = el('li'); sep.style.gridColumn = '1 / -1'; sep.style.marginTop = '8px';
-const mlink = el('a'); mlink.href = '#os-monitor'; mlink.append(el('span', 'n', '★'), el('span', null, 'The OS monitor, explained box by box')); sep.append(mlink); toc.append(sep);
+const mlink = el('a'); mlink.href = '#os-monitor'; mlink.append(el('span', 'n', '★'), el('span', null, 'The OS monitor: what it is')); sep.append(mlink); toc.append(sep);
+[['#os-tabs', 'The four tabs, each explained in full'], ['#tab-dashboard', 'Tab 1: Live dashboard'], ['#tab-scheduling', 'Tab 2: Scheduling'], ['#tab-deadlock', 'Tab 3: Deadlock'], ['#tab-processes', 'Tab 4: Processes'], ['#os-boxes', 'The Live dashboard, box by box']].forEach(([href, text]) => { const li = el('li'); const a = el('a'); a.href = href; a.append(el('span', 'n', '★'), el('span', null, text)); li.append(a); toc.append(li); });
 MONITOR.forEach(m => {
   const card = el('article'); card.id = m.id;
   const head = el('div', 'head');
