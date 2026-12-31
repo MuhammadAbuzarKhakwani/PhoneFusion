@@ -249,37 +249,37 @@ function key(s, res, x, y, w, o = {}) {
 // Title, the one point (read aloud, it explains the slide), and at most three short lines to add.
 const TALK = {
 	"Title": ["PhoneFusion", "This app lets you use an Android phone from a Windows laptop.",
-		["Introduce the three presenters.", "We will explain it the way we explain an operating system.", "You will see the programs, how they talk, and real numbers."],
-		"What is it? One window on the laptop. You open the phone, send files, and watch a live monitor. Why an operating system? Because the app does the same jobs: it starts programs, keeps them running, lets them talk, and shares time and memory."],
-	"The gap and the idea": ["The problem and the idea", "Windows has no built-in way to use an Android phone. PhoneFusion adds one.",
-		["A Mac shows an iPhone in a window. Windows has nothing like that for every Android phone.", "Using the phone needs many small programs. PhoneFusion manages them. It does these six jobs."],
-		"Is it impossible on Windows? No. Some tools exist. One works only on some phone models. Another shows the screen but does nothing more. The missing part is everything around the screen. Did you write the screen part? No. The screen picture comes from a free open-source viewer. We did not change it. We built the layer around it. What is a process? A program that is running. What is a thread? A worker inside a program."],
+		["Introduce the three presenters.", "We will show what it does, how it is built, and real numbers."],
+		"What is it? One window on the laptop. You open the phone, click and type on it, and send files to it. Why is it an operating systems project? Because the app starts helper programs, lets them talk, and starts them again if they stop."],
+	"The problem and the idea": ["The problem and the idea", "Windows has no built-in way to use an Android phone. PhoneFusion adds one.",
+		["A Mac shows an iPhone in a window. Windows has nothing like that for every Android phone.", "PhoneFusion puts the phone in a window on the laptop."],
+		"Is it impossible on Windows? No. Some tools exist. One works only on some phone models. Another shows the screen but does nothing more. The missing part is everything around the screen. Did you write the screen part? No. The screen picture comes from a free open-source viewer. We did not change it. We built the layer around it."],
+	"What you can do": ["What you can do with it", "You see the phone on the laptop and use it like a phone.",
+		["Six things. The phone's screen is in a window. You click, type and swipe.", "After the first time you need no cable. The laptop's fingerprint reader opens the phone.", "You hear the phone on the laptop, and you can send files to it."],
+		"Is all of it tested? Yes, on one phone and one laptop. The sound was checked by ear, not with a tool. The swipes were checked by replaying recorded swipes. Can the phone send files to the laptop? Not yet. Files go from the laptop to the phone only. What about phone calls? Not finished, and switched off."],
 	"Architecture": ["How it is built", "One main program starts five helper programs to reach the phone.",
 		["On the left is the laptop. On the right, in blue, is the phone.", "The main program is the parent process. The helpers are child processes.", "White arrows are pipes. A pipe is a tube that carries data between two programs."],
 		"What does each helper do? The debug bridge is the link to the phone. The mirror shows the phone screen; it is open source and not changed. Touch sends your touches. Agent reads numbers from the phone, like how busy it is. File sends one file. What is the box around the helpers? A job object. If the main program closes, Windows closes every helper in the box. Nothing is left behind. What is the dashed line? A network link, called a socket. Every 2 seconds a small 'I am alive' message goes through it. That message is called a heartbeat. What are the violet shapes? Threads. They are workers inside the main program."],
-	"Process management": ["Keeping the helpers alive", "Each helper is started, watched, and started again if it stops.",
-		["Follow the six numbers. A helper is made, put in the box, and then let go.", "If it stops, the main program reads its end number and starts it again.", "Below is the app's own record. A new helper was running 427 ms after the stop."],
-		"Why make it paused first? So it goes in the box before it can do anything. Then its own helpers are in the box too. What is the end number? The exit code. Zero means it ended well. Another number means something went wrong. What if it keeps failing? The wait gets a little longer each time. After more than 5 failures in a minute, the app gives up and says so. How long until I see the phone again? About 2 seconds, because the picture must start again. What are the small grey names? The Windows functions used at each step."],
-	"Communication and threads": ["How programs and workers talk", "Programs talk through pipes. Workers share a waiting area with a fixed size.",
-		["On the left, each helper has pipes to the main program.", "A small 'I am alive' message comes every 2 seconds. After 6 silent seconds the link is closed.", "On the right, one worker puts data in and one takes it out. When the area is full, the first one waits."],
-		"What is a bounded buffer? A waiting area with a fixed number of places. Here it has two. Who is the producer? The worker that puts data in. Who is the consumer? The worker that takes data out. Why must the producer wait? So the fast one cannot fill the memory while the slow one is behind. What are a monitor and a semaphore? Two ways to build that waiting area. A monitor is a lock with a wait and wake-up signal. A semaphore is a counter of free places. We built both by hand. What is 328? In three real runs, the reader had to wait 328 times while 518 pieces of data went through."],
-	"CPU scheduling": ["Who goes next (scheduling)", "Each file waits for its turn. A small file can go before a big one.",
-		["The link to the phone is like the processor. Each file is like a process.", "Follow the numbers. A big file is going. Three small files arrive. The big one stops and they go first.", "The times are measured for every file."],
-		"What rule is used here? Shortest remaining time first. The file with the least left to send goes next. What does pre-empted mean? Stopped in the middle so another can go. What are the three times? Response time is the wait until the first start. Waiting time is all the time spent not being sent. Turnaround time is from arrival to finish. Are there other rules? Yes, seven: first come first served, shortest job first, shortest remaining time first, longest job first, longest remaining time first, round robin, and priority. Which rule is best? It depends on the files. The app replays the same files under every rule and compares. For three equal files, round robin made each file start sooner, but everyone waited longer: 1.06 seconds measured, against 0.57 calculated for first come first served. Those comparison numbers are calculated, except the one measured row."],
-	"Deadlock and memory": ["No stuck workers, and steady memory", "Locks are always taken in the same order. Memory use stays the same.",
-		["Deadlock means two workers are stuck, each waiting for the other.", "The rule is simple: take the lock with the lower number first. In real use nothing got stuck.", "On the right, memory comes from 29 boxes of the same size. At most 21 were used."],
-		"What is a lock? A key that only one worker can hold at a time. Why does the order help? If everyone takes lock 10 before lock 20, no two workers can wait for each other in a circle. What is the amber box? A safe demonstration. We switch the rule off on purpose. Two workers get stuck. The app finds it in under 3 ms, one worker lets go, and both finish. This is a demonstration, not the real product path. Why 29 boxes? Up to four files at once, and each needs a few. The boxes are made once and used again and again. Does a big file use more memory? No. Sending a 120 MB file did not change the memory used. It stayed at about 200 MB."],
-	"One swipe, end to end": ["One swipe, step by step", "One swipe takes thirteen steps. It shows on screen in about 75 ms.",
-		["Steps 1 to 7 carry your swipe to the phone.", "Steps 8 to 13 bring the new picture back.", "75 ms is less than a tenth of a second."],
-		"How was 75 ms measured? We sent 30 touches and timed each one until the picture changed. 75 ms is the middle value, by cable. Over Wi-Fi it is 84 ms. What is the last number? The time for a small message to go to the phone and back: 2.3 to 7.1 ms. Can the helper on the phone read everything? No. The phone's kernel decides. It lets the helper read how busy the phone is and its list of programs. It refuses some other files, and then the monitor says 'not readable'. It does not show a false zero."],
-	"The whole system in one window": ["The live monitor", "The monitor shows everything live. Each panel is one idea from this talk.",
-		["Point at the eight numbers, one by one.", "The numbers on the picture are from the moment it was taken."],
-		"Where do the numbers come from? The phone's numbers come from the helper on the phone, once a second. The laptop's numbers come from the main program and from Windows. What is panel 7? The phone puts its programs in groups. The program you are using gets more time. The monitor shows these groups. Does the monitor slow the phone? The helper runs only while the monitor is open. It uses about 6 percent of one phone core."],
-	"Results, limits, demonstration": ["Results, limits, and the live demo", "These are the real results and the limits. Now the live demo.",
-		["All numbers were measured on one phone and one laptop.", "Now we will show five things, one for each idea."],
-		"Does it work on every phone? We tested one phone and one laptop only. Other phones should work, but that is not proven. What does 'arrived unchanged' mean? The app makes a checksum of the file on both sides and compares them. Can the phone send files to the laptop? Not yet. What about phone calls? Not finished, and switched off. What must be done on the phone first? Switch on USB debugging once. What if the phone is not here for the demo? The app has a preview mode with stand-in programs, and it says so on screen."],
-	"Backup: tests and topics not used": ["How it is checked", "Tests check the claims. Topics not used are listed openly.", [],
-		"How many tests? 208 for the laptop side and 19 for the phone side. That is a count of the code; run them before the talk to say how many pass. What is not used? The Banker's algorithm, first fit, best fit, worst fit, and disk scheduling. Why? This program does not need them. A readers-writer lock and a page-replacement cache are written and tested, but no feature uses them yet."],
+	"How the phone connects": ["How the phone connects", "You plug the cable in once. After that it connects over Wi-Fi by itself.",
+		["Follow the four steps.", "On Wi-Fi a touch shows in 84 ms. By cable it is 75 ms.", "After the phone restarts, the cable is needed once again."],
+		"Why is the cable needed the first time? The phone must be asked to accept Wi-Fi connections, and that can only be done over the cable. Why again after a restart? The phone forgets that setting when it restarts. Is Wi-Fi safe? A laptop the phone has not approved gets a question on the phone, not access. What does the button do? It looks for the phone on the Wi-Fi and connects to it. What if I pull the cable out while using it? The session carried on after about 1 second."],
+	"One swipe": ["One swipe, step by step", "Your swipe goes to the phone. The new picture comes back in about 75 ms.",
+		["Follow the five numbers.", "The swipe travels through a pipe to a helper, then to the phone.", "The phone changes its screen and the picture comes back to the window."],
+		"How was 75 ms measured? We sent 30 touches and timed each one until the picture changed. 75 ms is the middle value, by cable. Over Wi-Fi it is 84 ms. Is it really five steps? Inside there are thirteen small steps: the touchpad, two workers, a pipe, the touch helper, the phone's link, the helper on the phone, the app, the screen, the video maker, the sender, the mirror, and the window. What is a pipe? A tube that carries data from one program to another."],
+	"Phone-like swipes": ["Swipes that feel like a phone", "The touchpad keeps moving after your fingers leave. PhoneFusion lifts the finger in time.",
+		["Before: the touchpad went on gliding, so pages were skipped.", "After: the finger is lifted when yours leave. One swipe moves one page."],
+		"What is the glide? After your fingers leave, Windows keeps sending movement for up to 0.8 seconds so that scrolling feels smooth. That adds 5 to 10 times more movement than your fingers made. Why is that a problem? The phone thought the finger was still moving, so it skipped pages. How did you fix it? PhoneFusion sends a real finger touch to the phone and lifts it when your fingers leave. How was it tested? By replaying recorded swipes on the real phone: one page for each swipe, 6 of 6, and 14 of 14 in a longer test. It has not yet been checked by hand with this version."],
+	"Fingerprint unlock": ["Unlocking with the laptop's fingerprint", "Your finger on the laptop opens the phone in about 1.5 seconds.",
+		["Follow the four steps.", "The laptop checks your finger. Then PhoneFusion types the phone's PIN for you."],
+		"Is the fingerprint sent to the phone? No. A fingerprint never leaves its device. The laptop checks your finger, and that unlocks the saved PIN. Where is the PIN kept? On the laptop, locked (encrypted). It can only be opened after the laptop checks your finger. Is that safe? Anyone who can pass the laptop's fingerprint or sign-in check can open the phone, so it is a choice you make. Why is the PIN pad black in the window? Android hides the PIN pad from every screen capture. Does it always work? It worked in real use. The first two fast tries once failed, so a slower way is kept as a backup."],
+	"Keeps itself running": ["It keeps itself running", "Helpers are watched and started again if they stop. This is process management.",
+		["On top is what happens when a helper stops.", "Below is the app's own record. A new helper was running 427 ms after the stop."],
+		"How does the main program know a helper stopped? One worker waits for each helper and reads its end number, the exit code. What if it keeps failing? The wait gets a little longer each time. After more than 5 failures in a minute, the app gives up and says so. How long until I see the phone again? About 2 seconds, because the picture must start again. What if the main program itself closes? All helpers are in one box, called a job object. Windows closes them all, so nothing is left behind."],
+	"Results, limits, demo": ["Results, limits, and the live demo", "These are the real results and the limits. Now the live demo.",
+		["All numbers were measured on one phone and one laptop.", "Now we will show six things on the real phone."],
+		"Does it work on every phone? We tested one phone and one laptop only. Other phones should work, but that is not proven. What must be done on the phone first? Switch on USB debugging once. What about phone calls? Not finished, and switched off. What if the phone is not here for the demo? The app has a preview mode with stand-in programs, and it says so on screen."],
+	"Backup: the operating-system side": ["For questions: the operating-system side", "These operating-system ideas are inside the project.", [],
+		"Scheduling: files sent to the phone take turns on one link. Seven rules can be chosen; the usual one sends the file with the least left first, so a small file can go before a big one. In one measured run the average wait was 1.26 seconds. Deadlock: two locks are always taken in the same order, so two workers cannot wait for each other. In real use nothing got stuck. Memory: 29 boxes of the same size are made once and used again; at most 21 were in use, and sending a 120 MB file did not change the memory used. Bounded buffer: a waiting area with two places between workers; when it is full the first worker waits. Monitor page: it shows the helpers, the pipes, the file queue and the phone's numbers live. What did you not use? The Banker's algorithm, first fit, best fit, worst fit, and disk scheduling: this program does not need them. A readers-writer lock and a page-replacement cache are written and tested, but no feature uses them yet. How is it tested? There are 208 tests for the laptop side and 19 for the phone side. That is a count of the code; run them before the talk to say how many pass."],
 	"Backup: built on": ["Built on", "The screen picture comes from open-source software, not changed. The rest is ours.", [],
 		"Which software? scrcpy 5.2 by Genymobile, under the Apache License 2.0. It comes with the Android Debug Bridge, FFmpeg and SDL. PhoneFusion starts it as a helper program and does not change it. The laptop app uses .NET 10, the phone side uses Kotlin, and the messages use Protocol Buffers. On the gap: Microsoft's Phone Link mirrors the screen only on selected phone models, and scrcpy mirrors any phone but is a bare command-line viewer."],
 };
@@ -294,22 +294,17 @@ const WORDS = [
 	["job object", "a Windows box that holds the helpers; when it closes, they all close"],
 	["exit code", "the number a program gives when it ends; 0 means it ended well"],
 	["back-off", "waiting a little longer before each new try"],
-	["producer", "the worker that puts data in"],
-	["consumer", "the worker that takes data out"],
-	["bounded buffer", "a waiting area with a fixed number of places"],
-	["monitor", "a lock with a wait and wake-up signal; one way to build the waiting area"],
-	["semaphore", "a counter of free places; another way to build it"],
-	["lock (mutex)", "a key that only one worker can hold at a time"],
+	["process management", "starting programs, watching them, and starting them again"],
+	["USB debugging", "a phone setting that lets a computer control the phone"],
+	["PIN", "the number you type to open the phone"],
+	["encrypted", "stored locked, so it cannot be read without the key"],
+	["glide", "movement the touchpad keeps sending after your fingers leave"],
 	["scheduling", "choosing who goes next"],
-	["pre-empted", "stopped in the middle so another can go"],
-	["waiting time", "how long a job waited while not being served"],
-	["turnaround time", "the time from arrival to finish"],
-	["response time", "the time from arrival to the first start"],
-	["round robin", "everyone gets a short turn, again and again"],
 	["deadlock", "two workers stuck, each waiting for the other"],
+	["lock", "a key that only one worker can hold at a time"],
+	["bounded buffer", "a waiting area with a fixed number of places"],
 	["buffer pool", "a fixed set of memory boxes, used again and again"],
 	["kernel", "the core of an operating system; it decides who may do what"],
-	["checksum", "a short code made from a file; if two codes match, the files are the same"],
 	["median", "the middle value when the numbers are put in order"],
 	["ms", "millisecond; 1000 ms is one second"],
 ];
@@ -373,44 +368,66 @@ section("The talk");
 }
 
 // =============================================================================================
-// 2. The gap and the idea
+// 2. The problem and the idea
 // =============================================================================================
 {
-	const s = slide({ label: "The gap and the idea", kicker: "the problem and the idea",
-		say: "On a Mac, your iPhone appears in a window with nothing to set up. For Android and Windows there is no built-in equivalent that works with any phone on any PC. Microsoft's Phone Link mirrors the screen only on selected phone models. The open tool scrcpy mirrors any phone, but it is a bare command-line viewer. So mirroring is possible; what is missing is the layer around it. PhoneFusion uses scrcpy unmodified for the picture and builds that layer on top: supervision, wireless set-up, fingerprint unlock, touchpad swipes, a scheduled file queue and a live monitor. The main idea: a phone session is not one program. It is a small system of cooperating processes and threads: the mirroring engine, the debug bridge, a touch injector, a statistics agent, one process per file. PhoneFusion does for them what an operating system does for its processes. It creates them, keeps them alive, lets them communicate, schedules their work, guards their shared state, and bounds their memory. The app is one window on the desktop with five pages: Home, Send files, OS monitor, Connection and Settings; the phone's screen opens in its own window. After one cable connection the session moves to Wi-Fi by itself.",
-		sources: "README.md and OsTour.Problem (the worded problem statement); OsCatalogue.cs (the concepts and the mechanism for each); docs/COMPATIBILITY.md section 1.",
+	const s = slide({ label: "The problem and the idea", kicker: "the problem and the idea", say: "",
+		sources: "README.md and OsTour.Problem (the worded problem statement).",
 	});
 	const cw = (CW - 0.4) / 2;
 	[["Mac + iPhone", "The phone appears in a window. Nothing to set up.", "built in", K.green, "solid"],
 		["Windows + Android", "No built-in way that works with every phone.", "missing", K.red, "dash"]].forEach(([k, text, tag, color, dash], i) => {
-		const x = MX + i * (cw + 0.4), y = 1.72;
-		panel(s, x, y, cw, 1.5, { line: color, dash });
-		T(s, k, x + 0.25, y + 0.12, 2.8, 0.4, { fontSize: 18, bold: true });
-		T(s, text, x + 0.25, y + 0.6, 2.6, 0.8, { fontSize: 12.5, color: K.muted });
-		laptop(s, x + 3.0, y + 0.35, 1.05);
-		phoneShape(s, x + 5.1, y + 0.3, 0.85, { line: K.muted });
-		arrow(s, x + 4.25, y + 0.78, x + 5.0, y + 0.78, { color, dash, both: true, w: 2 });
-		M(s, tag, x + 4.1, y + 0.42, 1.05, 0.22, { align: "center", fontSize: 10, color, bold: true });
+		const x = MX + i * (cw + 0.4), y = 1.75;
+		panel(s, x, y, cw, 2.35, { line: color, dash });
+		T(s, k, x + 0.3, y + 0.15, cw - 0.6, 0.4, { fontSize: 20, bold: true });
+		laptop(s, x + 1.0, y + 0.78, 1.45);
+		phoneShape(s, x + 4.3, y + 0.72, 1.0, { line: K.muted });
+		arrow(s, x + 2.75, y + 1.25, x + 4.15, y + 1.25, { color, dash, both: true, w: 2.25 });
+		M(s, tag, x + 2.7, y + 0.9, 1.5, 0.24, { align: "center", fontSize: 11, color, bold: true });
+		T(s, text, x + 0.3, y + 1.88, cw - 0.6, 0.35, { fontSize: 14, color: K.muted });
 	});
-	M(s, "the idea: using the phone needs many small programs, and something must manage them", MX, 3.45, CW, 0.22, { color: K.text });
-	panel(s, MX, 3.8, 3.7, 2.6, { fill: K.panel2, line: K.acc, lw: 2 });
-	T(s, "PhoneFusion", MX, 4.25, 3.7, 0.55, { fontSize: 28, bold: true, align: "center" });
-	T(s, "works like a small\noperating system for the phone", MX, 4.95, 3.7, 0.8, { fontSize: 14.5, color: K.muted, align: "center" });
-	const roles = [["Starts helpers", "helper programs (processes)"], ["Restarts them", "if one stops"], ["Lets them talk", "tubes for data (pipes)"],
-		["Picks who is next", "scheduling"], ["Stops clashes", "locks, in one order"], ["Limits memory", "a fixed set of boxes"]];
-	const gx = 4.6, gw = (RIGHT - gx - 0.4) / 3;
-	roles.forEach(([a, b], i) => {
-		const x = gx + (i % 3) * (gw + 0.2), y = 3.8 + Math.floor(i / 3) * 1.4;
-		panel(s, x, y, gw, 1.2);
-		step(s, i + 1, x + 0.18, y + 0.2, 0.36);
-		T(s, a, x + 0.66, y + 0.14, gw - 0.75, 0.48, { fontSize: 14.5, bold: true, valign: "middle" });
-		T(s, b, x + 0.2, y + 0.72, gw - 0.35, 0.35, { fontSize: 11.5, color: K.muted });
-	});
-	M(s, "the screen picture comes from a free open-source viewer, not changed", MX, 6.52, CW, 0.22, { fontSize: 10.5 });
+	panel(s, MX, 4.4, CW, 2.2, { fill: K.panel2, line: K.acc, lw: 2 });
+	T(s, "PhoneFusion", MX + 0.4, 4.6, 4.2, 0.6, { fontSize: 30, bold: true });
+	T(s, "puts your Android phone in a window on the laptop", MX + 0.4, 5.3, 4.4, 0.9, { fontSize: 16, color: K.muted });
+	M(s, "to do that, it works like a small operating system:", 5.6, 4.62, 6.9, 0.25, { color: K.text });
+	[["starts helper programs", 5.6], ["lets them talk", 8.15], ["keeps them running", 10.05]].forEach(([t, x], i) => pill(s, x, 5.05, i === 0 ? 2.4 : i === 1 ? 1.75 : 2.2, 0.44, t, K.acc, { fs: 11.5 }));
+	M(s, "the screen picture comes from a free open-source viewer, not changed", 5.6, 5.85, 6.9, 0.25, { fontSize: 10.5 });
 }
 
 // =============================================================================================
-// 3. Architecture
+// 3. What you can do with it
+// =============================================================================================
+{
+	const s = slide({ label: "What you can do", kicker: "what it does", say: "",
+		chip: ["tested on one phone, one laptop", K.muted],
+		sources: "docs/COMPATIBILITY.md section 1 (tested features); compat/devices.md (touchpad, wireless, lock screen and file-sending sections).",
+	});
+	const tw = (CW - 0.3) / 2, th = 1.5;
+	const icons = [
+		(x, y) => { laptop(s, x, y + 0.05, 1.0); panel(s, x + 0.36, y + 0.1, 0.28, 0.5, { fill: K.bg, line: K.blue, lw: 1.25, r: 0.1 }); },
+		(x, y) => { [0, 1].forEach((i) => s.addShape(pres.ShapeType.ellipse, { x: x + 0.1 + i * 0.26, y: y + 0.3, w: 0.2, h: 0.2, fill: { color: K.text }, line: { color: K.text, width: 0 } })); arrow(s, x + 0.65, y + 0.4, x + 1.0, y + 0.4, { color: K.text, w: 2 }); },
+		(x, y) => { laptop(s, x, y + 0.1, 0.6); phoneShape(s, x + 0.85, y + 0.05, 0.6); arrow(s, x + 0.62, y + 0.3, x + 0.83, y + 0.3, { color: K.text, dash: "dash", head: false, w: 2 }); },
+		(x, y) => { [0.7, 0.48, 0.26].forEach((w) => s.addShape(pres.ShapeType.ellipse, { x: x + 0.5 - w / 2, y: y + 0.4 - w / 2, w, h: w, fill: { color: K.bg, transparency: 100 }, line: { color: K.text, width: 1.5 } })); },
+		(x, y) => { [0.2, 0.4, 0.6, 0.45, 0.25].forEach((h, i) => s.addShape(pres.ShapeType.rect, { x: x + 0.1 + i * 0.18, y: y + 0.7 - h, w: 0.1, h, fill: { color: K.text }, line: { color: K.text, width: 0 } })); },
+		(x, y) => { panel(s, x + 0.05, y + 0.1, 0.42, 0.56, { fill: K.bg, line: K.text, lw: 1.5, r: 0.03 }); arrow(s, x + 0.52, y + 0.38, x + 0.8, y + 0.38, { color: K.text, w: 2 }); phoneShape(s, x + 0.84, y + 0.08, 0.6); },
+	];
+	[["See the phone's screen", "The phone is in a window on the laptop.", "tested: cable and Wi-Fi"],
+		["Click, type and swipe", "Mouse, keyboard, and two-finger swipes like on a phone.", "tested"],
+		["No cable after the first time", "It connects over Wi-Fi by itself.", "tested"],
+		["Unlock with a fingerprint", "The laptop's fingerprint reader opens the phone.", "tested"],
+		["Hear the phone's sound", "The phone's sound plays on the laptop.", "checked by ear"],
+		["Send files to the phone", "Drop files on the window. Each file is checked.", "tested: laptop to phone only"]].forEach(([a, b, tag], i) => {
+		const x = MX + (i % 2) * (tw + 0.3), y = 1.75 + Math.floor(i / 2) * (th + 0.15);
+		panel(s, x, y, tw, th);
+		icons[i](x + 0.3, y + 0.35);
+		T(s, a, x + 1.75, y + 0.15, tw - 1.95, 0.4, { fontSize: 17, bold: true, valign: "middle" });
+		T(s, b, x + 1.75, y + 0.58, tw - 1.95, 0.4, { fontSize: 13, color: K.muted });
+		M(s, tag, x + 1.75, y + 1.08, tw - 1.95, 0.25, { fontSize: 10.5, color: K.green });
+	});
+}
+
+// =============================================================================================
+// 4. How it is built
 // =============================================================================================
 {
 	const s = slide({ label: "Architecture", kicker: "architecture: processes and pipes",
@@ -468,235 +485,148 @@ section("The talk");
 }
 
 // =============================================================================================
-// 4. Process management
+// 5. How the phone connects
 // =============================================================================================
 {
-	const s = slide({ label: "Process management", kicker: "process management",
-		title: "Every child is created suspended, watched, and restarted",
+	const s = slide({ label: "How the phone connects", kicker: "the wireless link", say: "",
 		chip: MEASURED,
-		say: "Windows has no fork. A child is made with CreateProcess, and I create it suspended. Before it runs one instruction it goes into a job object, then it is resumed, so anything it starts is in the job too. The job is set to kill on close: if PhoneFusion exits or crashes, the kernel ends every child. No orphans. " +
-			"One thread waits on each child and collects its exit code. No zombies. After a failure the supervisor backs off and restarts, and gives up after more than five failures in a minute. Below is the app's own record of one kill: exit code collected at 169 milliseconds, a new process running at 427.",
-		ask: "The window itself is visible again in about 2 seconds (1.5 to 2.3 over three kills), because the engine then has to reach its first frame. The delay starts at 250 milliseconds for the mirror and doubles up to 4 seconds. Before a restart the supervisor waits until the phone is connected and authorised, so a pulled cable is a wait and is not counted as a failure. Killing the whole app with a live session left no engine or ADB process behind.",
-		sources: "compat/devices.md, 31 December ('exit code 1 collected at 169 ms, delay 250 ms chosen, new process running at 427 ms'); 29 December ('1.5 to 2.3 s over three kills'; 'No engine or ADB process left behind'). RestartPolicy.cs for 250 ms, 4 s, five failures in 60 s. Screenshot: the Processes view of that session.",
+		sources: "WirelessLink.cs (the four steps and the limit). compat/devices.md: 'Wireless' (84 ms median over Wi-Fi, n = 30; cable 75 ms); 'Direct link through the phone's hotspot' ('Cable pulled out mid-session ... session continued after about 1 s').",
 	});
-	const y = 2.02, bw = 1.62, bh = 0.7, gap = 0.48;
-	const st = [["made", "but paused"], ["put in the box", "job object"], ["let go", ""], ["running", ""], ["stopped", "end number read"], ["short wait", "longer each time"]];
-	const xs = st.map((_, i) => MX + i * (bw + gap));
-	st.forEach(([a, b], i) => {
-		node(s, xs[i], y, bw, bh, a, b, { fs: 14, sfs: 11, line: i === 3 ? K.green : K.line, lw: i === 3 ? 1.5 : 1 });
-		step(s, i + 1, xs[i] - 0.1, y - 0.13);
-		if (i > 0) arrow(s, xs[i - 1] + bw, y + bh / 2, xs[i], y + bh / 2);
+	const steps = [["Plug in once", "USB cable, the first time only"], ["The phone says yes", "it is asked to accept Wi-Fi connections"], ["The laptop remembers", "the phone's address is saved"], ["Later: no cable", "it connects over Wi-Fi by itself"]];
+	const sw = (CW - 0.9) / 4;
+	steps.forEach(([a, b], i) => {
+		const x = MX + i * (sw + 0.3);
+		panel(s, x, 1.75, sw, 1.75, i === 3 ? { line: K.green, lw: 1.5 } : {});
+		step(s, i + 1, x + 0.2, 1.93, 0.38);
+		T(s, a, x + 0.72, 1.9, sw - 0.85, 0.44, { fontSize: 15.5, bold: true, valign: "middle" });
+		T(s, b, x + 0.2, 2.55, sw - 0.4, 0.8, { fontSize: 13, color: K.muted });
+		if (i < 3) arrow(s, x + sw, 2.62, x + sw + 0.3, 2.62);
 	});
-	["CreateProcess", "AssignProcessToJobObject", "ResumeThread", "WaitForSingleObject", "GetExitCodeProcess", ""].forEach((c, i) => { if (c) M(s, c, xs[i] - 0.22, y + bh + 0.05, bw + 0.44, 0.22, { fontSize: 9.5, align: "center" }); });
-	const ry = 1.82;
-	arrow(s, xs[5] + bw / 2, y, xs[5] + bw / 2, ry, { head: false });
-	arrow(s, xs[5] + bw / 2, ry, xs[0] + bw / 2, ry, { head: false });
-	arrow(s, xs[0] + bw / 2, ry, xs[0] + bw / 2, y);
-	M(s, "start again, when the phone is connected", 4.2, ry - 0.23, 5, 0.2, { align: "center", color: K.text, fontSize: 10 });
-	const ex = xs[4], by = 3.18;
-	arrow(s, ex + 0.4, y + bh + 0.28, ex + 0.4, by + 0.25, { head: false });
-	arrow(s, ex + 0.4, by + 0.25, ex - 0.2, by + 0.25);
-	node(s, ex - 2.1, by, 1.9, 0.5, "finished", "you closed the window", { fs: 12.5, sfs: 10 });
-	arrow(s, ex + 1.25, y + bh + 0.28, ex + 1.25, by + 0.25, { head: false, color: K.red });
-	arrow(s, ex + 1.25, by + 0.25, ex + 1.85, by + 0.25, { color: K.red });
-	node(s, ex + 1.85, by, RIGHT - ex - 1.85, 0.5, "keeps failing: give up", "over 5 times in a minute", { fs: 12.5, sfs: 10, line: K.red, lw: 1.5 });
-	// The app's own record of one kill
-	M(s, "the app's own record: we stopped the mirror on purpose", MX, 3.98, 7, 0.22, { fontSize: 10.5 });
-	const res = annotate(s, "recovery", { x: MX, y: 4.25, w: 7.3, h: 2.5 }, "The Processes view: time since the kill and what happened at each moment");
-	big(s, "427 ms", "from the stop to a new running helper", 8.2, 3.95, 4.5, { size: 44, gap: 0.82, lh: 0.3 });
-	key(s, res, 8.2, 5.2, 4.5, { rowH: 0.39 });
+	s.addShape(pres.ShapeType.roundRect, { x: MX, y: 4.05, w: 3.3, h: 0.6, rectRadius: 0.1, fill: { color: K.blue }, line: { color: K.blue, width: 0 } });
+	T(s, "Find phone on Wi-Fi", MX, 4.05, 3.3, 0.6, { fontSize: 16, bold: true, color: K.bg, align: "center", valign: "middle" });
+	M(s, "the button that looks for the phone", MX, 4.75, 3.6, 0.25, { fontSize: 10.5, color: K.text });
+	big(s, "75 ms", "a touch shows on screen, by cable", 4.6, 3.85, 2.6, { size: 40, gap: 0.8, lfs: 13, lh: 0.5 });
+	big(s, "84 ms", "the same touch, over Wi-Fi", 7.4, 3.85, 2.4, { size: 40, gap: 0.8, lfs: 13, lh: 0.5 });
+	big(s, "about 1 s", "to carry on after the cable is pulled out", 10.0, 3.85, 2.7, { size: 40, gap: 0.8, lfs: 13, lh: 0.5 });
+	panel(s, MX, 5.95, CW, 0.52, { line: K.red });
+	M(s, "limit", MX + 0.2, 5.95, 0.9, 0.52, { color: K.red, valign: "middle", fontSize: 12 });
+	T(s, "After the phone restarts, the cable is needed once again.", MX + 1.15, 5.95, CW - 1.3, 0.52, { fontSize: 14, valign: "middle" });
 }
 
 // =============================================================================================
-// 5. Communication and threads
+// 6. One swipe
 // =============================================================================================
 {
-	const s = slide({ label: "Communication and threads", kicker: "pipes, threads, bounded buffer",
+	const s = slide({ label: "One swipe", kicker: "how a touch reaches the phone", say: "",
 		chip: MEASURED,
-		say: "Every child's standard output is an anonymous pipe, read on its own thread, because a read that waits must not hold up anything else. The touch injector and the file processes also get a pipe as standard input. The control link is a socket with a heartbeat every 2 seconds; 6 seconds of silence closes it, and it reconnects after 1, 2, 4 and 8 seconds, then every 15. Sending a file uses producer and consumer threads joined by bounded buffers of two chunks: a reader thread, a hash thread and a send stage. When a buffer is full the producer blocks; that is back-pressure. The bounded buffer is built by hand twice, as a monitor (a mutex with condition variables) and with two counting semaphores and a mutex; either can be chosen while the app runs and carries the real file data. Over three measured runs 518 chunks went through the buffers and a producer blocked 328 times. A second pair makes the opposite choice: Windows makes the pointer wait while the mouse hook answers, so the hook has its own thread at the highest priority that only decides and queues, and a second thread does the slow sending; that queue is allowed to grow, because blocking the producer would freeze the laptop's pointer. Mutual exclusion: three threads write to the touch injector's pipe under one lock, a whole line at a time. A finding about pipes: on Windows, raw bytes through the shell of the debug bridge (adb shell) are altered. Input ends at the first byte 1A hexadecimal, and a byte is added after every line feed on output. A loop test found it: 320,000 samples sent, 322,156 returned, 319,943 different; sent as Base64 text lines, all 320,000 came back identical. Files use adb exec-in, checked with a file holding every byte value and by SHA-256.",
-		sources: "compat/devices.md: file-sending section ('518 chunks', 'blocked 328 times'); 'Call audio: the crackling found by a loop test'; 'input stopped after 11 bytes, at the first 0x1A'; 'Handshake in 49 ms'. ControlConnection.cs and OsCatalogue ('liveness', 'threads', 'locks', 'bounded-buffer') for 2 s, 6 s, the reconnect delays and the two constructions.",
+		sources: "compat/devices.md: 'Two-finger touchpad swipe' (touch to visible change median 75 ms, p95 83 ms, n = 30); 'Wireless' (84 ms median, n = 30). TouchpadSwipe.cs, PhoneTouch.cs for the path.",
 	});
-	// Left: pipes and the heartbeat
-	M(s, "between programs: tubes for data (pipes)", MX, 1.72, 5.5, 0.22, { color: K.text });
-	proc(s, MX, 2.1, 1.6, 1.35, "main", "program", { fs: 14, sfs: 11 });
-	proc(s, 4.1, 2.1, 1.6, 1.35, "helper", "one of five", { fs: 14, sfs: 11 });
-	pipe(s, 4.1, 2.5, 2.2, 2.5, { w: 2 });
-	M(s, "helper to main", 2.2, 2.22, 1.9, 0.22, { align: "center", color: K.text, fontSize: 9.5 });
-	pipe(s, 2.2, 3.05, 4.1, 3.05, { w: 2 });
-	M(s, "main to helper", 2.2, 3.12, 1.9, 0.22, { align: "center", color: K.text, fontSize: 9.5 });
-	pill(s, MX, 3.7, 3.6, 0.38, "one worker (thread) reads each pipe", K.thr, { fs: 10.5 });
-	const ax = MX + 0.13, sc = 0.335, ay = 5.3, tx = (t) => ax + t * sc;
-	arrow(s, ax, ay, tx(14.6), ay, { head: false, color: K.line, w: 1 });
-	[0, 2, 4].forEach((t) => {
-		s.addShape(pres.ShapeType.ellipse, { x: tx(t) - 0.12, y: ay - 0.12, w: 0.24, h: 0.24, fill: { color: K.green }, line: { color: K.green, width: 0 } });
-		M(s, t + " s", tx(t) - 0.3, ay + 0.2, 0.6, 0.22, { align: "center", fontSize: 10.5 });
-	});
-	T(s, "\"I am alive\"", tx(0) - 0.12, ay - 0.7, 1.3, 0.3, { fontSize: 13, color: K.green });
-	s.addShape(pres.ShapeType.rect, { x: tx(4) + 0.17, y: ay - 0.06, w: tx(10) - tx(4) - 0.28, h: 0.12, fill: { color: K.red }, line: { color: K.red, width: 0 } });
-	T(s, "6 seconds of silence", tx(4) + 0.17, ay - 0.7, 2.1, 0.3, { fontSize: 13, color: K.red });
-	s.addShape(pres.ShapeType.rect, { x: tx(10) - 0.08, y: ay - 0.2, w: 0.16, h: 0.4, fill: { color: K.red }, line: { color: K.red, width: 0 } });
-	M(s, "link closed", tx(10) - 0.6, ay + 0.28, 1.2, 0.22, { align: "center", fontSize: 10.5, color: K.red });
-	[11, 13].forEach((t) => s.addShape(pres.ShapeType.ellipse, { x: tx(t) - 0.1, y: ay - 0.1, w: 0.2, h: 0.2, fill: { color: K.bg }, line: { color: K.text, width: 1.5 } }));
-	M(s, "tries again", tx(11) - 0.15, ay - 0.62, 1.3, 0.22, { fontSize: 10.5, color: K.text });
-	M(s, "a small \"I am alive\" message (heartbeat) every 2 seconds", MX, 6.05, 5.5, 0.22, { fontSize: 10.5 });
-	arrow(s, 6.3, 1.75, 6.3, 6.4, { head: false, color: K.line, w: 1 });
-	// Right: two threads and a bounded buffer
-	const rx = 6.7;
-	M(s, "between workers (threads): a waiting area with a fixed size", rx, 1.72, 5.8, 0.22, { color: K.text });
-	const y = 2.25, h = 1.05;
-	thread(s, rx, y, 1.9, h, "reader", "must wait: it is full", { fs: 13.5, sfs: 11, line: K.red, subColor: K.red });
-	[0, 1].forEach((i) => panel(s, rx + 2.3 + i * 0.44, y + 0.25, 0.36, 0.55, { fill: K.blue, line: K.blue, r: 0.1 }));
-	thread(s, rx + 3.55, y, 1.45, h, "checker", "checks each piece", { fs: 13.5, sfs: 11 });
-	proc(s, rx + 5.0 + 0.3, y, RIGHT - rx - 5.3, h, "file", "helper", { fs: 13.5, sfs: 11 });
-	arrow(s, rx + 1.9, y + h / 2, rx + 2.25, y + h / 2);
-	arrow(s, rx + 3.2, y + h / 2, rx + 3.55, y + h / 2);
-	pipe(s, rx + 5.0, y + h / 2, rx + 5.3, y + h / 2);
-	M(s, "puts data in\n(producer)", rx, y + h + 0.08, 1.9, 0.42, { align: "center", fontSize: 10.5, color: K.text });
-	M(s, "waiting area\n(bounded buffer)", rx + 1.9, y + h + 0.08, 1.65, 0.42, { align: "center", fontSize: 10.5, color: K.text });
-	M(s, "takes data out\n(consumer)", rx + 3.55, y + h + 0.08, 1.45, 0.42, { align: "center", fontSize: 10.5, color: K.text });
-	T(s, "When the area is full, the reader must wait.", rx, 4.0, 5.9, 0.4, { fontSize: 15, bold: true, valign: "middle" });
-	pill(s, rx, 4.55, 2.3, 0.4, "built with a monitor", K.line, { fs: 10.5 });
-	pill(s, rx + 2.45, 4.55, 2.6, 0.4, "built with semaphores", K.line, { fs: 10.5 });
-	big(s, "328", "times the reader had to wait, in 518 pieces of data", rx, 5.2, 5.9, { size: 40, gap: 0.8, lfs: 13, lh: 0.4 });
+	const lw = 7.4, px0 = 8.6, pw = RIGHT - px0;
+	frame(s, MX, 1.7, lw, 3.55);
+	M(s, "LAPTOP", MX + 0.15, 1.77, 2, 0.22, { color: K.text, bold: true });
+	frame(s, px0, 1.7, pw, 3.55, { line: K.blue });
+	M(s, "PHONE", px0 + 0.15, 1.77, 2, 0.22, { color: K.text, bold: true });
+	M(s, "USB or\nWi-Fi", MX + lw, 3.25, px0 - MX - lw, 0.5, { align: "center", fontSize: 10.5 });
+	const y1 = 2.2, bh = 1.1, y2 = 3.85;
+	node(s, MX + 0.25, y1, 1.9, bh, "touchpad", "you swipe with two fingers", { fs: 14, sfs: 11 });
+	thread(s, MX + 2.75, y1, 2.0, bh, "PhoneFusion", "a worker (thread) reads the swipe", { fs: 14, sfs: 11 });
+	proc(s, MX + 5.35, y1, 1.8, bh, "touch helper", "sends it on", { fs: 14, sfs: 11 });
+	phoneBox(s, px0 + 0.3, y1, pw - 0.6, bh, "the phone", "a helper taps the screen", { fs: 14, sfs: 11 });
+	phoneBox(s, px0 + 0.3, y2, pw - 0.6, bh, "the screen changes", "and is sent back as video", { fs: 14, sfs: 11 });
+	proc(s, MX + 2.75, y2, 4.4, bh, "mirror helper", "shows the new picture in the window", { fs: 14, sfs: 11 });
+	[[MX + 0.25, y1], [MX + 2.75, y1], [px0 + 0.3, y1], [px0 + 0.3, y2], [MX + 2.75, y2]].forEach(([x, y], i) => step(s, i + 1, x - 0.1, y - 0.13, 0.32));
+	arrow(s, MX + 2.15, y1 + bh / 2, MX + 2.75, y1 + bh / 2);
+	pipe(s, MX + 4.75, y1 + bh / 2, MX + 5.35, y1 + bh / 2);
+	M(s, "pipe", MX + 4.7, y1 + 0.22, 0.7, 0.2, { align: "center", fontSize: 9.5, color: K.text });
+	arrow(s, MX + 7.15, y1 + bh / 2, px0 + 0.3, y1 + bh / 2);
+	arrow(s, px0 + pw / 2, y1 + bh, px0 + pw / 2, y2);
+	sock(s, px0 + 0.3, y2 + bh / 2, MX + 7.15, y2 + bh / 2);
+	big(s, "75 ms", "from the swipe to the new picture, by cable", MX, 5.4, 5.0, { size: 44, gap: 0.85, lfs: 13, lh: 0.3 });
+	big(s, "84 ms", "the same over Wi-Fi", 6.2, 5.4, 4.0, { size: 44, gap: 0.85, lfs: 13, lh: 0.3 });
 }
 
 // =============================================================================================
-// 6. CPU scheduling
+// 7. Phone-like swipes
 // =============================================================================================
 {
-	const s = slide({ label: "CPU scheduling", kicker: "CPU scheduling",
-		title: "Real CPU scheduling: the link is the processor, each file a process",
+	const s = slide({ label: "Phone-like swipes", kicker: "two-finger swipes", say: "",
 		chip: MEASURED,
-		say: "One slow link carries every file, so which file goes next is a scheduling decision. The link is the processor, a file is a process, its size is the burst time, and one chunk of 256 kibibytes is the time slice. After every chunk the scheduler picks the next file under one of seven policies. " +
-			"This is a screenshot of a real run under shortest remaining time first. One: a 24 megabyte file is going. Two: three small files arrive and it is pre-empted at the next chunk boundary. Three: they go shortest first. Four: the large file resumes. Waiting, turnaround and response are measured per file.",
-		ask: "The seven policies: first come first served, shortest job first, shortest remaining time first, longest job first, longest remaining time first, Round Robin with a quantum of four chunks, and priority with ageing, where a waiting file gains one level every 10 seconds so it cannot starve. The small files arrived at 2.3 seconds; the 20 kilobyte file waited a tenth of a second. One pre-emption, four context switches; every file's SHA-256 matched. At most four files are in progress at once: admission control. Response is first chunk minus arrival; turnaround is last byte handed over minus arrival; waiting is turnaround minus time on the link.",
-		sources: "compat/devices.md, scheduling table, run A (SRTF: 1.26 / 3.49 / 0.55, 4 switches, 1 pre-emption, 3.0 MB/s; 'pre-empted at 2.4 s'; per-file waits 0.10, 0.42, 1.70, 2.84 s). Screenshot: the Scheduling view of that run.",
+		sources: "compat/devices.md: 'Two-finger touchpad swipe' (finger events for 35-90 ms, then Windows' glide for up to 0.8 s, adding 5-10 times the finger movement; 'one page per flick, 6 of 6') and 'Up and down swipes after the glide was removed' ('14 strokes, 14 as expected'; 'Not tested: the user's own fingers with this scaling'). TouchpadSwipe.cs.",
 	});
-	const res = annotate(s, "scheduling", { x: MX, y: 1.7, w: CW, h: 3.85 }, "The Scheduling view: Gantt chart of four files under SRTF and the measured times per file");
-	key(s, res, MX, 5.68, CW, { cols: 3, rowH: 0.55, twoLine: true });
-}
-
-// =============================================================================================
-// 7. Deadlock and memory
-// =============================================================================================
-{
-	const s = slide({ label: "Deadlock and memory", kicker: "deadlock and memory management",
-		chip: MEASURED,
-		say: "Deadlock. Sending files shares two things between threads, the transfer table and the phone's folder, each behind a lock. Deadlock needs four conditions at once: mutual exclusion, hold and wait, no pre-emption and circular wait. Circular wait is removed: every lock has a rank, and the lock manager refuses any request that is not in rising rank. That is prevention, and it is in force in the product. During real transfers nothing was refused and no cycle was found; in that session the two locks were taken 336 and 10 times. Since the product cannot deadlock, detection and recovery are a demonstration, labelled as one: two real threads take the locks in opposite orders with ordering switched off. The manager keeps the wait-for graph and checks it before a thread waits. In the recorded demonstration run the cycle was found at 2.61 milliseconds, the victim released its lock and backed off 30 milliseconds, and both threads had finished at 35.39 milliseconds. The Banker's algorithm is not used, because it needs every thread's maximum claim in advance. Memory. All chunk memory comes from one pool: 29 buffers of 256 kibibytes, about 7 megabytes, created once and reused. Equal blocks leave no holes, the idea behind paging. Why 29: four files in progress, each with two buffers of two chunks and one chunk in each of three stages, plus one. In three measured runs at most 21 were in use and no request waited. Sending a 120 megabyte file left the working set at about 200 megabytes, the same as before. Not used: first, best and worst fit, since one block size needs no fitting. Page replacement (FIFO, LRU, Clock) exists only as a tested block cache with no feature using it: replay only.",
-		sources: "LockManager.cs; OsCatalogue 'deadlock', 'memory', 'cache'. Live counters (336 and 10, refused 0, cycles 0): the Deadlock view during the 31 December session. Demonstration times (2.61 ms, 30 ms, 35.39 ms): a recorded demonstration run in the app's offline preview, laptop only. compat/devices.md file-sending section ('at most 21 of the 29 pool blocks'; 'no rent ever waited'; '120 MB ... working set stayed at about 200 MB'). SendEngine.cs for 29 and 256 KiB.",
-	});
-	// Left: deadlock
-	M(s, "stuck waiting for each other (deadlock): one rule stops it", MX, 1.72, 6.5, 0.22, { color: K.text });
-	node(s, MX + 0.2, 2.15, 2.3, 0.85, "list of files", "lock number 10", { fs: 14, sfs: 11, subMono: true });
-	node(s, MX + 3.9, 2.15, 2.3, 0.85, "phone folder", "lock number 20", { fs: 14, sfs: 11, subMono: true });
-	arrow(s, MX + 2.5, 2.4, MX + 3.9, 2.4, { color: K.green, w: 2 });
-	M(s, "10 then 20: yes", MX + 2.5, 2.14, 1.4, 0.2, { align: "center", color: K.green, fontSize: 10 });
-	arrow(s, MX + 3.9, 2.76, MX + 2.5, 2.76, { color: K.red, w: 2, dash: "dash" });
-	M(s, "20 then 10: no", MX + 2.5, 2.8, 1.4, 0.2, { align: "center", color: K.red, fontSize: 10 });
-	big(s, "0", "wrong-order tries, in real use", MX + 0.2, 3.3, 3.0, { size: 44, gap: 0.85, lfs: 13, lh: 0.4 });
-	big(s, "0", "stuck workers found, in real use", MX + 3.6, 3.3, 3.0, { size: 44, gap: 0.85, lfs: 13, lh: 0.4 });
-	frame(s, MX, 5.0, 6.6, 1.75, { line: K.amber, dash: "dash" });
-	chip(s, "a safe demonstration", K.amber, MX + 0.2, 5.13, 2.3, { dash: "dash" });
-	M(s, "the rule is switched off", MX + 2.65, 5.13, 3.8, 0.3, { valign: "middle", color: K.text, fontSize: 10.5 });
-	[["2.61 ms", "stuck pair found"], ["+30 ms", "one worker lets go"], ["35.39 ms", "both finished"]].forEach(([a, b], i) => {
-		const x = MX + 0.2 + i * 2.1;
-		pill(s, x, 5.62, 1.95, 0.36, a, K.amber, { color: K.amber });
-		M(s, b, x, 6.03, 1.95, 0.22, { align: "center", fontSize: 10, color: K.text });
-		if (i < 2) arrow(s, x + 1.95, 5.8, x + 2.1, 5.8, { head: false, color: K.amber });
-	});
-	arrow(s, 7.55, 1.75, 7.55, 6.7, { head: false, color: K.line, w: 1 });
-	// Right: memory
-	const rx = 7.95;
-	M(s, "memory: 29 boxes of the same size, used again", rx, 1.72, 4.8, 0.22, { color: K.text });
-	const sq = 0.38, sg = 0.09;
-	for (let i = 0; i < 29; i++) {
-		const x = rx + (i % 10) * (sq + sg), yy = 2.15 + Math.floor(i / 10) * (sq + sg), used = i < 21;
-		s.addShape(pres.ShapeType.roundRect, { x, y: yy, w: sq, h: sq, rectRadius: 0.05, fill: { color: used ? K.green : K.bg }, line: { color: used ? K.green : K.line, width: 1.25 } });
-	}
-	big(s, "21 of 29", "boxes in use at the busiest time", rx, 3.75, 4.7, { size: 40, gap: 0.8, lfs: 13, lh: 0.4 });
-	big(s, "about 200 MB", "memory used before and during a 120 MB file: no change", rx, 5.2, 4.7, { size: 34, gap: 0.72, lfs: 13, lh: 0.6 });
-}
-
-// =============================================================================================
-// 8. One swipe, end to end
-// =============================================================================================
-{
-	const s = slide({ label: "One swipe, end to end", kicker: "how the phone runs on Windows",
-		title: "One swipe: from the touchpad to the phone, and back as a picture",
-		chip: MEASURED,
-		say: "This is how the phone runs on Windows, following one swipe through thirteen steps. Two fingers move on the touchpad. Windows calls the hook on its own thread, which queues the event. The swipe thread writes one line into a pipe, the standard input of a child process. That carries it over the cable or Wi-Fi to the debugging daemon and into the agent, which injects a real touch. The app redraws. " +
-			"On the way back the phone's hardware encoder compresses the screen, scrcpy's server sends it over a socket to the mirror process, and the graphics card decodes it into the window. Measured from touch to visible change: 75 milliseconds median on the cable, 84 over Wi-Fi.",
-		ask: "The command path alone, laptop to injector and back, has a median of 2.3 to 7.1 milliseconds and a worst case of 32. The 95th percentiles are 83 milliseconds on the cable and 100 over Wi-Fi, 30 touches each. Four engine settings were tried on a direct Wi-Fi link and none lowered the median, so about 75 milliseconds is the floor of this pipeline with this measuring method, which itself steps in 8 milliseconds. Ordinary mouse clicks and keys travel through scrcpy's own control channel; the path shown is the two-finger swipe.",
-		sources: "compat/devices.md: 'Two-finger touchpad swipe' (command path median 2.3-7.1 ms, worst 32 ms; touch to visible change median 75 ms, p95 83 ms, n=30); 'Wireless' (84 / 100 ms, n=30); 'Looking for delay to remove' (four settings, 'about 75 ms is the floor'). Laptop section for Direct3D 11 decoding and the H.264 hardware encoder.",
-	});
-	const lx0 = MX, lw = 7.35, px0 = 8.55, pw = RIGHT - px0;
-	frame(s, lx0, 1.62, lw, 3.48);
-	M(s, "LAPTOP", lx0 + 0.15, 1.68, 2, 0.22, { color: K.text, bold: true });
-	frame(s, px0, 1.62, pw, 3.48, { line: K.blue });
-	M(s, "PHONE", px0 + 0.15, 1.68, 2, 0.22, { color: K.text, bold: true });
-	M(s, "USB or\nWi-Fi", lx0 + lw, 3.08, px0 - lx0 - lw, 0.5, { align: "center", fontSize: 10.5 });
-	const y1 = 2.1, bh = 0.95, y2 = 3.85;
-	let n = 0;
-	const hop = (kind, x, y, w, a, b) => {
-		(kind === "t" ? thread : kind === "p" ? proc : kind === "b" ? phoneBox : node)(s, x, y, w, bh, a, b, { fs: 12.5, sfs: 10.5 });
-		step(s, ++n, x - 0.09, y - 0.13, 0.27);
+	const row = (y, tag, color, dash, glideW, glideText, result, resColor) => {
+		panel(s, MX, y, CW, 1.85, { line: color, dash });
+		M(s, tag, MX + 0.25, y + 0.12, 2, 0.25, { color, fontSize: 12, bold: true });
+		const bx = MX + 0.3, by = y + 0.75;
+		s.addShape(pres.ShapeType.rect, { x: bx, y: by, w: 0.9, h: 0.4, fill: { color: K.green }, line: { color: K.green, width: 0 } });
+		M(s, "your fingers move", bx - 0.05, by + 0.5, 1.9, 0.22, { fontSize: 10.5, color: K.text });
+		s.addShape(pres.ShapeType.rect, { x: bx + 0.95, y: by, w: glideW, h: 0.4, fill: { color: color === K.red ? K.red : K.bg }, line: { color, width: 1.25, dashType: color === K.red ? "solid" : "dash" } });
+		T(s, glideText, bx + 0.95, by, glideW, 0.4, { fontSize: 12.5, color: color === K.red ? K.bg : K.muted, align: "center", valign: "middle", bold: color === K.red });
+		arrow(s, bx + glideW + 1.05, by + 0.2, bx + glideW + 1.55, by + 0.2);
+		T(s, result, bx + glideW + 1.7, y + 0.35, CW - glideW - 2.3, 1.2, { fontSize: 17, bold: true, color: resColor, valign: "middle" });
 	};
-	hop("n", lx0 + 0.2, y1, 1.2, "touchpad", "two fingers");
-	hop("t", lx0 + 1.95, y1, 1.55, "watcher", "worker (thread)");
-	hop("t", lx0 + 4.1, y1, 1.6, "sender", "worker (thread)");
-	hop("p", lx0 + 6.05, y1, 1.15, "touch", "helper program");
-	hop("b", px0 + 0.2, y1, 0.8, "phone", "link");
-	hop("b", px0 + 1.25, y1, 1.7, "touch helper", "taps the screen");
-	hop("b", px0 + 3.2, y1, pw - 3.35, "app", "moves");
-	const mid = y1 + bh / 2;
-	arrow(s, lx0 + 1.4, mid, lx0 + 1.95, mid); M(s, "", lx0 + 1.35, y1 + 0.16, 0.65, 0.2, { align: "center", fontSize: 9.5 });
-	arrow(s, lx0 + 3.5, mid, lx0 + 4.1, mid); M(s, "line", lx0 + 3.45, y1 + 0.16, 0.7, 0.2, { align: "center", fontSize: 9.5 });
-	pipe(s, lx0 + 5.7, mid, lx0 + 6.05, mid); M(s, "pipe", lx0 + 5.55, y1 + 0.16, 0.65, 0.2, { align: "center", fontSize: 9.5, color: K.text });
-	arrow(s, lx0 + 7.2, mid, px0 + 0.2, mid);
-	arrow(s, px0 + 1.0, mid, px0 + 1.25, mid); arrow(s, px0 + 2.95, mid, px0 + 3.2, mid);
-	hop("b", px0 + 3.2, y2, pw - 3.35, "screen", "changes");
-	hop("b", px0 + 1.5, y2, 1.45, "video maker", "packs the picture");
-	hop("b", px0 + 0.2, y2, 1.05, "sender", "of the video");
-	hop("p", lx0 + 5.5, y2, 1.7, "mirror", "helper program");
-	hop("n", lx0 + 3.0, y2, 1.9, "unpack", "the picture");
-	hop("n", lx0 + 0.6, y2, 1.8, "window", "you see it");
-	const mid2 = y2 + bh / 2, ax = px0 + 3.2 + (pw - 3.35) / 2;
-	arrow(s, ax, y1 + bh, ax, y2 - 0.14);
-	arrow(s, px0 + 3.2, mid2, px0 + 2.95, mid2); arrow(s, px0 + 1.5, mid2, px0 + 1.25, mid2);
-	sock(s, px0 + 0.2, mid2, lx0 + 7.2, mid2); M(s, "link", lx0 + 7.2, y2 + 0.14, px0 + 0.2 - lx0 - 7.2, 0.2, { align: "center", fontSize: 9.5, color: K.text });
-	arrow(s, lx0 + 5.5, mid2, lx0 + 4.9, mid2); arrow(s, lx0 + 3.0, mid2, lx0 + 2.4, mid2);
-	big(s, "75 ms", "from step 1 to step 13, by cable", MX, 5.25, 3.9, { size: 44, gap: 0.85, lfs: 13, lh: 0.3 });
-	big(s, "84 ms", "the same over Wi-Fi", 4.75, 5.25, 3.4, { size: 44, gap: 0.85, lfs: 13, lh: 0.3 });
-	big(s, "2.3 to 7.1 ms", "steps 1 to 6, and back", 8.55, 5.25, pw, { size: 44, gap: 0.85, lfs: 13, lh: 0.3 });
+	row(1.75, "before", K.red, "solid", 5.6, "the touchpad keeps gliding, for up to 0.8 s", "The phone moved too far.\nPages were skipped.", K.red);
+	row(3.8, "after", K.green, "solid", 1.9, "finger lifted", "One swipe moves one page.\n6 of 6 in the test.", K.green);
+	panel(s, MX, 5.95, CW, 0.52);
+	T(s, "Checked by replaying recorded swipes on the real phone. Not yet checked by hand with this version.", MX + 0.25, 5.95, CW - 0.5, 0.52, { fontSize: 13.5, valign: "middle", color: K.muted });
 }
 
 // =============================================================================================
-// 9. The live monitor
+// 8. Fingerprint unlock
 // =============================================================================================
 {
-	const s = slide({ label: "The whole system in one window", kicker: "monitoring",
-		title: "The whole system in one window: the OS monitor",
-		chip: LIVE,
-		say: "This is the monitor. Every panel is one of the ideas from this talk, read from the running system once a second. The phone's figures come from the agent; the laptop's come from the supervisor, from Windows and from the transfer engine.",
-		ask: "The picture is the monitor with its tab row cropped off. The agent runs only while the monitor is open, so the phone pays nothing otherwise. Where the phone refuses a figure, the monitor says 'not readable here' and does not show a zero. The figures in this screenshot are those of the moment it was taken; they are not quoted as results.",
-		sources: "Screenshot: the OS monitor in full view during a file transfer over Wi-Fi, 31 December (assets/app/01-home-live.png). compat/devices.md, 30 December 'dashboard' section, for what the agent reports.",
+	const s = slide({ label: "Fingerprint unlock", kicker: "unlocking the phone", say: "",
+		chip: MEASURED,
+		sources: "compat/devices.md 'Lock screen: black picture and slow unlock' ('fingerprint accepted to PIN typed 0.5 s, unlocked confirmed 1.5 s after the fingerprint'; the first two quick attempts did not open the phone and fell back to the old path; the PIN pad shows black). PinVault.cs, PhoneLock.cs.",
 	});
-	const res = annotate(s, "overview", { x: MX, y: 1.62, w: 8.6, h: 5.22 }, "Screenshot of the OS monitor dashboard");
-	if (res.placeholder) chip(s, "planned key", K.amber, 9.4, 1.5, 1.4, { dash: "dash" });
-	key(s, res, 9.4, res.placeholder ? 2.05 : 1.68, RIGHT - 9.4, { twoLine: true, rowH: 0.63, fs: 12 });
-	SCRIPT[SCRIPT.length - 1].placeholder = res.placeholder;
+	const steps = [["Finger on the laptop", "the laptop checks it", false], ["The saved PIN is unlocked", "it is kept locked on the laptop", false], ["PhoneFusion types the PIN", "on the phone's lock screen", true], ["The phone opens", "", true]];
+	const sw = (CW - 0.9) / 4;
+	steps.forEach(([a, b, onPhone], i) => {
+		const x = MX + i * (sw + 0.3);
+		(onPhone ? phoneBox : node)(s, x, 1.95, sw, 1.4, a, b, { fs: 15, sfs: 12 });
+		step(s, i + 1, x - 0.1, 1.82, 0.34);
+		if (i < 3) arrow(s, x + sw, 2.65, x + sw + 0.3, 2.65);
+	});
+	M(s, "on the laptop", MX, 3.45, 2 * sw + 0.3, 0.22, { align: "center", color: K.text });
+	M(s, "on the phone", MX + 2 * (sw + 0.3), 3.45, 2 * sw + 0.3, 0.22, { align: "center", color: K.blue });
+	big(s, "1.5 s", "from your finger to the open phone, in one real use", MX, 4.0, 5.0, { size: 54, gap: 1.0, lfs: 14, lh: 0.5 });
+	panel(s, 6.3, 4.1, RIGHT - 6.3, 1.5);
+	T(s, "The phone's own fingerprint cannot be sent.", 6.55, 4.2, RIGHT - 6.8, 0.5, { fontSize: 16, bold: true, valign: "middle" });
+	T(s, "A fingerprint never leaves its device. So the laptop checks your finger, and PhoneFusion types the PIN.", 6.55, 4.72, RIGHT - 6.8, 0.8, { fontSize: 13, color: K.muted });
 }
 
 // =============================================================================================
-// 10. Results, limits, demonstration
+// 9. It keeps itself running
 // =============================================================================================
 {
-	const s = slide({ label: "Results, limits, demonstration", kicker: "results and demo",
+	const s = slide({ label: "Keeps itself running", kicker: "process management", say: "",
+		chip: MEASURED,
+		sources: "compat/devices.md, 31 December ('exit code 1 collected at 169 ms, delay 250 ms chosen, new process running at 427 ms'); 29 December ('1.5 to 2.3 s over three kills'; 'No engine or ADB process left behind'). RestartPolicy.cs. Screenshot: the app's Processes view of that session.",
+	});
+	const st = ["running", "it stops", "end number read", "short wait", "started again"];
+	const pw = 2.1, pg = (CW - 5 * pw) / 4;
+	st.forEach((t, i) => {
+		const x = MX + i * (pw + pg);
+		pill(s, x, 1.8, pw, 0.44, t, i === 1 ? K.red : i === 4 ? K.green : K.line, { fs: 12, body: true });
+		if (i < 4) arrow(s, x + pw, 2.02, x + pw + pg, 2.02);
+	});
+	M(s, "the app's own record: we stopped the mirror helper on purpose", MX, 2.5, 8, 0.22, { fontSize: 10.5 });
+	const res = annotate(s, "recovery", { x: MX, y: 2.78, w: 7.3, h: 2.5 }, "The app's record: time since the stop and what happened at each moment");
+	big(s, "427 ms", "from the stop to a new running helper", 8.2, 2.5, 4.5, { size: 44, gap: 0.82, lh: 0.3 });
+	key(s, res, 8.2, 3.75, 4.5, { rowH: 0.39 });
+	M(s, "operating-system ideas used here", MX, 5.72, 6, 0.22, { color: K.text });
+	let px = MX;
+	[["programs and helpers (processes)", 3.3], ["tubes for data (pipes)", 2.4], ["workers (threads)", 2.0], ["starting again after a stop", 2.9]].forEach(([t, w]) => { pill(s, px, 6.05, w, 0.42, t, K.acc, { fs: 11 }); px += w + 0.15; });
+}
+
+// =============================================================================================
+// 10. Results, limits, demo
+// =============================================================================================
+{
+	const s = slide({ label: "Results, limits, demo", kicker: "results and demo", say: "",
 		chip: ["one phone, one laptop", K.muted],
-		say: "The results, each with its condition. 75 milliseconds from touch to visible change on the cable, median of 30 touches, 83 at the 95th percentile; 84 over Wi-Fi. 427 milliseconds from killing the mirror process to a new one running; the window is visible again in about 2 seconds. A 120 megabyte file sent over Wi-Fi in 64.4 seconds at 1.86 megabytes a second, with the SHA-256 equal on both sides. One and a half seconds from the fingerprint being accepted to the phone confirmed unlocked, in one real use of the quick path; a slower fallback exists. Also measured: about 1.2 seconds from opening the phone to the first frame on an idle machine, and about 6 percent of one phone core for the agent. The limits: tested on one phone (Android 15) and one laptop (Windows 11) only. USB debugging must be switched on once on the phone, and after a phone restart the cable is needed once more. Files go from the laptop to the phone only. Calls through the laptop are unfinished and switched off; echo is not solved. The PIN pad and banking apps show black, because Android hides them from capture. Three things are labelled for what they are: deadlock detection is a demonstration, the policy comparison is a simulation on the recorded workload, and the block cache is replay only. Next: a second phone and a second laptop, files from the phone to the laptop, notifications, and calls. If the phone is not available for the demonstration, PhoneFusion.exe --os-preview runs the same views with stand-in processes, and a banner on screen says so.",
-		sources: "compat/devices.md: touchpad section (75 / 83 ms); 'Wireless' (84 ms); 31 December (427 ms); file-sending section ('120 MB file: delivered in 64.4 s at 1.86 MB/s, SHA-256 equal'); lock-screen section ('unlocked confirmed 1.5 s after the fingerprint'); 29 December ('About 1.2 s'); 30 December ('About 6% of one core'). docs/COMPATIBILITY.md sections 1 and 3. OsTour.cs and README.md for the demonstration and --os-preview.",
+		sources: "compat/devices.md: touchpad section (75 ms median, n = 30); 'Wireless' (84 ms); lock-screen section (1.5 s); 31 December (427 ms); 29 December ('Open phone to first frame: About 1.2 s on an idle machine'). docs/COMPATIBILITY.md sections 1 and 3.",
 	});
-	const tiles = [["75 ms", "from a touch to the change on screen: under a tenth of a second"], ["427 ms", "from a stop to a new helper: under half a second"], ["120 MB", "file sent over Wi-Fi, arrived unchanged"], ["1.5 s", "from fingerprint to phone unlocked"]];
+	const tiles = [["75 ms", "from a touch to the change on screen (84 ms on Wi-Fi)"], ["1.2 s", "about, from \"open phone\" to the first picture"], ["1.5 s", "from fingerprint to open phone"], ["427 ms", "from a stopped helper to a new one"]];
 	const tw = (CW - 0.6) / 4;
 	tiles.forEach(([v, a], i) => {
 		const x = MX + i * (tw + 0.2);
@@ -706,18 +636,16 @@ section("The talk");
 	});
 	panel(s, MX, 3.42, CW, 0.52, { line: K.red });
 	M(s, "limits", MX + 0.2, 3.42, 0.9, 0.52, { color: K.red, valign: "middle", fontSize: 12 });
-	T(s, "Tested on one phone and one laptop.   Files go from laptop to phone only.   Calls are not finished.", MX + 1.15, 3.42, CW - 1.3, 0.52, { fontSize: 13.5, valign: "middle" });
+	T(s, "Tested on one phone and one laptop.   USB debugging must be switched on once.   Calls are not finished.", MX + 1.15, 3.42, CW - 1.3, 0.52, { fontSize: 13.5, valign: "middle" });
 	M(s, "live demo", MX, 4.15, 4, 0.22, { color: K.text });
-	const steps = [["Open the phone and swipe", "programs and pipes"], ["Stop a helper, watch it come back", "process management"], ["Send 1 big file\nand 2 small ones", "scheduling"],
-		["Make two workers get stuck, safely", "deadlock"], ["End on the monitor", "everything, live"]];
-	const sw = (CW - 0.8) / 5;
-	steps.forEach(([a, b], i) => {
+	const steps = ["Open the phone", "Click and type", "Swipe between home pages", "Unlock with the fingerprint", "Pull the cable out, carry on", "Send a file"];
+	const sw = (CW - 1.0) / 6;
+	steps.forEach((a, i) => {
 		const x = MX + i * (sw + 0.2), y = 4.5;
-		panel(s, x, y, sw, 2.2);
+		panel(s, x, y, sw, 2.0);
 		step(s, i + 1, x + 0.2, y + 0.2, 0.38);
-		T(s, a, x + 0.2, y + 0.75, sw - 0.4, 0.8, { fontSize: 15, bold: true });
-		M(s, b, x + 0.2, y + 1.75, sw - 0.4, 0.25, { color: K.acc, fontSize: 10.5 });
-		if (i < 4) arrow(s, x + sw, y + 1.1, x + sw + 0.2, y + 1.1);
+		T(s, a, x + 0.2, y + 0.78, sw - 0.35, 1.05, { fontSize: 14.5, bold: true });
+		if (i < 5) arrow(s, x + sw, y + 1.0, x + sw + 0.2, y + 1.0);
 	});
 }
 
@@ -726,32 +654,25 @@ section("The talk");
 // =============================================================================================
 section("Backup");
 {
-	const s = slide({ backup: true, label: "Backup: tests and topics not used", kicker: "backup  ·  verification",
-		title: "How it is checked, and which OS topics are not used",
-		say: "For questions about testing and about what is missing. The repository has 208 test methods for the laptop side and 19 for the phone-side code; that is a count of the source, so run the suite before the talk if you want to quote a pass count. " +
-			"Two checks keep the claims honest: every source file named for a concept must exist, and no concept marked as in use may point at code the running app never calls. The scheduler's replay is also checked against schedules worked by hand. " +
-			"Not used at all: the Banker's algorithm, first, best and worst fit, and disk scheduling. Written and tested but not connected: the readers-writer lock and the block cache.",
-		sources: "Test counts: [Fact]/[Theory] attributes counted in desktop/PhoneFusion.Tests (208) and the test annotations in the Android test sources (19) on 31 December 2026; the suite was not run for this deck. OsCatalogue.cs (the honesty checks, the replay check, the not-used list).",
+	const s = slide({ backup: true, label: "Backup: the operating-system side", kicker: "backup  ·  for questions", say: "",
+		sources: "OsCatalogue.cs; compat/devices.md file-sending section (scheduling run A: average wait 1.26 s; 'at most 21 of the 29 pool blocks'; '120 MB ... working set stayed at about 200 MB'); 31 December (427 ms).",
 	});
-	const cw = (CW - 0.4) / 2;
-	panel(s, MX, 1.7, cw, 4.95);
-	T(s, "Checks", MX + 0.3, 1.85, cw - 0.6, 0.3, { fontSize: 16, bold: true });
-	big(s, "208", "test methods, laptop side", MX + 0.3, 2.25, 2.6, { size: 40, gap: 0.8, lfs: 12.5, lh: 0.3, color: K.text });
-	big(s, "19", "test methods, phone-side code", MX + 3.0, 2.25, 2.6, { size: 40, gap: 0.8, lfs: 12.5, lh: 0.3, color: K.text });
-	M(s, "counted in the source; run the suite to quote a pass count", MX + 0.3, 3.48, cw - 0.6, 0.22, { fontSize: 10 });
-	["Every file named for a concept must exist.", "No concept marked \"in use\" may point at code the app never calls.",
-		"The replay must reproduce schedules worked by hand: same averages, order and switch counts.", "Every file sent is compared by SHA-256 before it gets its final name."]
-		.forEach((t, i) => T(s, t, MX + 0.3, 3.9 + i * 0.64, cw - 0.6, 0.6, { fontSize: 13 }));
-	const rx = MX + cw + 0.4;
-	T(s, "Topics not used, and why", rx, 1.75, cw, 0.3, { fontSize: 16, bold: true });
-	[["not used", K.muted, "solid", "Banker's algorithm", "needs each thread's maximum claim in advance"], ["not used", K.muted, "solid", "First, best and worst fit", "one block size: nothing to fit"],
-		["not used", K.muted, "solid", "Disk scheduling", "nothing here orders disk requests"], ["not connected", K.amber, "dash", "Readers-writer lock", "written and tested; device pairing is not connected"],
-		["replay only", K.amber, "dash", "Page replacement (FIFO, LRU, Clock)", "block cache with no feature using it"]].forEach(([tag, col, dash, a, b], i) => {
-		const y = 2.2 + i * 0.86;
-		panel(s, rx, y, cw, 0.74);
-		chip(s, tag, col, rx + 0.18, y + 0.22, 1.5, { dash });
-		T(s, a, rx + 1.85, y + 0.07, cw - 2.0, 0.3, { fontSize: 13.5, bold: true });
-		T(s, b, rx + 1.85, y + 0.38, cw - 2.0, 0.3, { fontSize: 11.5, color: K.muted });
+	const rows = [
+		["Programs and helpers", "processes", "One main program starts five helpers and watches them."],
+		["Tubes for data", "pipes", "Each helper talks to the main program through pipes."],
+		["Workers", "threads", "Workers inside the main program read pipes and send swipes."],
+		["Starting again", "process management", "A stopped helper was running again in 427 ms."],
+		["Who goes next", "scheduling", "Files to the phone take turns. A small file can go first."],
+		["Locks in one order", "no deadlock", "Locks are always taken in the same order, so nothing gets stuck."],
+		["Fixed memory boxes", "buffer pool", "29 boxes of the same size are used again and again."],
+		["Live monitor", "a page in the app", "It shows the helpers, pipes and files while the app runs."],
+	];
+	const cw = (CW - 0.3) / 2;
+	rows.forEach(([a, term, t], i) => {
+		const x = MX + Math.floor(i / 4) * (cw + 0.3), y = 1.75 + (i % 4) * 1.2;
+		panel(s, x, y, cw, 1.05);
+		T(s, [{ text: a, options: { bold: true } }, { text: "   (" + term + ")", options: { fontFace: MONO, fontSize: 10.5, color: K.acc } }], x + 0.25, y + 0.1, cw - 0.5, 0.4, { fontSize: 15.5, valign: "middle" });
+		T(s, t, x + 0.25, y + 0.52, cw - 0.5, 0.45, { fontSize: 12.5, color: K.muted });
 	});
 }
 {
