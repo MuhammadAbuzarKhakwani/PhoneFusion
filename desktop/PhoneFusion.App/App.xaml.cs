@@ -421,6 +421,11 @@ public partial class App : System.Windows.Application, ITrayActions
         {
             // Over the air, every megabit competes for airtime with the touches going the other way.
             options = options with { MaxSize = Math.Min(options.MaxSize ?? 1280, 1280), VideoBitRate = "4M" };
+            // Sound breaks whenever the link stalls for longer than the engine holds sound (50 ms by
+            // default). Measured on a home Wi-Fi extender: 1.4% of probes took over 150 ms. Over Wi-Fi the
+            // sound is therefore held longer; it plays that much later, which is not noticeable for video
+            // but would be for the pointer, so the picture is not delayed with it.
+            if (options.Audio && _settings.WifiSoundHoldMs > 0) options = options with { AudioBufferMs = _settings.WifiSoundHoldMs };
             lighter = ", lightened for Wi-Fi (1280 px, 4 Mbps)";
         }
         // Experiments only: PHONEFUSION_TRY="fps=0;size=1024;rate=4M;codec=...;extra=--flag --flag"

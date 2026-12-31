@@ -39,6 +39,11 @@ public sealed record EngineOptions
     public string? VideoBitRate { get; init; }
     public string? VideoCodec { get; init; }
     public bool PrintFps { get; init; } = true;
+    /// <summary>
+    /// How much sound the engine holds before playing it, in milliseconds (the engine's own default is 50).
+    /// Sound that arrives later than this is heard as a break, so a link with stalls needs more.
+    /// </summary>
+    public int? AudioBufferMs { get; init; }
     /// <summary>Encoder settings passed to the phone's video encoder, as "key:type=value,..." (engine syntax).</summary>
     public string? VideoCodecOptions { get; init; }
     /// <summary>Further engine flags, for experiments.</summary>
@@ -69,6 +74,7 @@ public sealed record EngineOptions
             a.Add("--audio-dup");
         }
         if (!Audio) a.Add("--no-audio");
+        else if (AudioBufferMs is { } hold) a.Add($"--audio-buffer={hold.ToString(CultureInfo.InvariantCulture)}");
         if (!Window) a.Add("--no-window");
 
         if (Video && AppPackage is not null)

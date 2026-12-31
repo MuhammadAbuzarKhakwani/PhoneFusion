@@ -33,6 +33,8 @@ public sealed class Settings
     public bool CallMutePhoneMicrophone { get; set; } = true;
     /// <summary>Draw a ring under the pointer the instant a click lands on the phone window.</summary>
     public bool InstantTouchFeedback { get; set; } = true;
+    /// <summary>Over Wi-Fi, how long sound is held before it is played, in milliseconds, to ride out stalls (0 = the engine's 50).</summary>
+    public int WifiSoundHoldMs { get; set; } = 200;
     /// <summary>Over Wi-Fi, send a smaller, lighter picture than the chosen quality asks for.</summary>
     public bool LighterOverWifi { get; set; } = true;
     /// <summary>The scheduling policy for files sent to the phone (a key from SendPolicies). SRTF: a small file is not kept waiting behind a large one.</summary>
