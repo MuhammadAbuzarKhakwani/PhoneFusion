@@ -77,8 +77,8 @@ public partial class ShellWindow : Window
 {
     public static readonly string[] PageIds = ["home", "send", "os", "connection", "settings"];
     private static readonly string[] PageNames = ["Home", "Send files", "OS monitor", "Connection", "Settings"];
-    public static readonly string[] OsTabIds = ["dashboard", "scheduling", "parallel", "deadlock", "processes"];
-    private static readonly string[] OsTabNames = ["Live dashboard", "Scheduling", "In parallel", "Deadlock", "Processes"];
+    public static readonly string[] OsTabIds = ["dashboard", "scheduling", "deadlock", "processes"];
+    private static readonly string[] OsTabNames = ["Live dashboard", "Scheduling", "Deadlock", "Processes"];
 
     private readonly ShellServices _services;
     private readonly Dictionary<string, FrameworkElement> _pages = [];

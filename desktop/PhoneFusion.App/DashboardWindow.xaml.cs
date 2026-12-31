@@ -148,8 +148,8 @@ public partial class DashboardWindow : Window
         foreach (var star in new[] { 1.3, 0.72, 1.0 }) lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(star, GridUnitType.Star) });
         Grid.SetRow(lower, 2);
         centre.Children.Add(lower);
-        var buffers = Add(new BuffersPanel { Idea = "SYNCHRONISATION", Title = "Bounded buffers", Source = "per file" }, lower, 0, 0, live: "parallel", hint: "the live view: in parallel");
-        var pool = Add(new PoolPanel { Idea = "MEMORY", Title = "Buffer pool" }, lower, 0, 1, live: "parallel", hint: "the live view: in parallel");
+        var buffers = Add(new BuffersPanel { Idea = "SYNCHRONISATION", Title = "Bounded buffers", Source = "per file" }, lower, 0, 0);
+        var pool = Add(new PoolPanel { Idea = "MEMORY", Title = "Buffer pool" }, lower, 0, 1);
         var locks = Add(new LocksPanel { Idea = "DEADLOCK", Title = "Ranked locks" }, lower, 0, 2, live: "deadlock", hint: "the live view: deadlock");
         _transferPanels.AddRange([_scheduler, buffers, pool, locks]);
 
@@ -158,7 +158,7 @@ public partial class DashboardWindow : Window
         Grid.SetColumn(right, 2);
         body.Children.Add(right);
         Add(new ChildrenPanel { Idea = "PROCESS CONTROL", Title = "Child processes", Source = "Windows · 1 s" }, right, 0, 0, live: "processes", hint: "the live view: processes");
-        Add(new ThreadsPanel { Idea = "THREADS", Title = "Inside PhoneFusion", Source = "Windows · 2 s" }, right, 1, 0, live: "parallel", hint: "the live view: in parallel");
+        Add(new ThreadsPanel { Idea = "THREADS", Title = "Inside PhoneFusion", Source = "Windows · 2 s" }, right, 1, 0);
         Add(new LinkPanel { Idea = "LIVENESS", Title = "Link and mirror", Source = "last 120 s" }, right, 2, 0);
 
         var events = new Grid { Margin = new Thickness(4, 0, 4, 4) };
