@@ -331,6 +331,17 @@ public partial class App : System.Windows.Application, ITrayActions
                 string whole;
                 try { whole = System.IO.File.ReadAllText(trigger).Trim(); request = whole.Split(' '); System.IO.File.Delete(trigger); } catch (System.IO.IOException) { return; }
                 if (request[0] == "os") { OsTestHook(whole); return; } // the OS views need no phone window
+                if (request[0] == "find-wifi")
+                {
+                    // The same search the "Find phone on Wi-Fi" button runs, for testing without a click.
+                    Task.Run(async () =>
+                    {
+                        var watch = Stopwatch.StartNew();
+                        var found = _wireless is not null && await _wireless.FindNowAsync(message => Log("find: " + message));
+                        Log($"find: finished in {watch.Elapsed.TotalSeconds:0.0} s, connected over Wi-Fi: {found}");
+                    });
+                    return;
+                }
                 if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } pid) { Log("test swipe: the phone window is not open"); return; }
                 IntPtr window;
                 try { using var engine = Process.GetProcessById(pid); window = engine.MainWindowHandle; } catch (ArgumentException) { return; }
@@ -816,6 +827,9 @@ public partial class App : System.Windows.Application, ITrayActions
             Settings = _settings,
             OpenPhone = OpenPhone,
             OpenPhoneCamera = OpenPhoneCamera,
+            FindPhoneOnWifi = progress => _wireless is null
+                ? Task.Run(() => { progress("Wi-Fi connection is switched off in Settings."); return false; })
+                : Task.Run(() => _wireless.FindNowAsync(message => { Log(message); progress(message); })),
             UnlockPhone = UnlockPhone,
             SetUpFingerprint = SetUpFingerprintUnlock,
             TurnOffFingerprint = TurnOffFingerprintUnlock,

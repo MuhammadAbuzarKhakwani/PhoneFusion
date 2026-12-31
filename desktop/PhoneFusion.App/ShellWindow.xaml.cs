@@ -30,6 +30,8 @@ public sealed class ShellServices
     public Action OpenPhone { get; init; } = () => { };
     public Action<string> OpenPhoneCamera { get; init; } = _ => { };
     public Action UnlockPhone { get; init; } = () => { };
+    /// <summary>Looks for the phone on Wi-Fi now; reports what it is doing through the callback and returns whether it connected.</summary>
+    public Func<Action<string>, Task<bool>> FindPhoneOnWifi { get; init; } = _ => Task.FromResult(false);
     public Action SetUpFingerprint { get; init; } = () => { };
     public Action TurnOffFingerprint { get; init; } = () => { };
     public Func<bool> FingerprintIsSetUp { get; init; } = () => false;
@@ -242,8 +244,33 @@ public partial class ShellWindow : Window
         _homeMore.Children.Add(Secondary("Send files", () => Navigate("send")));
         _homeMore.Children.Add(Secondary("Phone camera", () => { if (NeedPhone()) { Say("Opening the phone's back camera in a window…"); _services.OpenPhoneCamera("back"); } }));
         _homeMore.Children.Add(Secondary("Unlock phone", () => { if (NeedPhone()) { Say("Checking the phone's lock. If it is locked, Windows asks for your fingerprint."); _services.UnlockPhone(); } }));
+        _homeMore.Children.Add(FindOnWifiButton());
         stack.Children.Add(_homeMore);
         return Page(stack);
+    }
+
+    /// <summary>
+    /// "Find phone on Wi-Fi": for when the phone is on the network but PhoneFusion has not picked it up
+    /// (its address changed, or the laptop moved to another network). One search at a time; what is
+    /// happening and how it ended is shown in the bar at the bottom of the window.
+    /// </summary>
+    private Button FindOnWifiButton()
+    {
+        Button? button = null;
+        button = Secondary("Find phone on Wi-Fi", async () =>
+        {
+            if (button is null || !button.IsEnabled) return;
+            button.IsEnabled = false;
+            Say("Looking for the phone on Wi-Fi\u2026");
+            try
+            {
+                var found = await _services.FindPhoneOnWifi(message => Dispatcher.BeginInvoke(() => Say(message)));
+                if (found) Say("The phone is connected over Wi-Fi.");
+            }
+            catch (Exception e) { Say($"The search could not finish: {e.Message}", problem: true); }
+            finally { button.IsEnabled = true; }
+        });
+        return button;
     }
 
     private bool NeedPhone()
@@ -479,6 +506,10 @@ public partial class ShellWindow : Window
         _connectionNotesBox.SetResourceReference(Border.BorderBrushProperty, "Ink");
         _connectionNotesBox.SetResourceReference(Border.BackgroundProperty, "Surface");
         top.Children.Add(_connectionNotesBox);
+        var find = FindOnWifiButton();
+        find.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+        find.Margin = new Thickness(0, 16, 0, 0);
+        top.Children.Add(find);
         var label = new TextBlock { Text = "What PhoneFusion has been doing", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 26, 0, 8) };
         top.Children.Add(label);
         DockPanel.SetDock(top, Dock.Top);

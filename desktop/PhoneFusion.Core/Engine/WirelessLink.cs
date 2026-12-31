@@ -135,6 +135,109 @@ public sealed partial class WirelessLink(Adb adb)
         Log?.Invoke($"wireless: connected to the phone at {address}; the cable is no longer needed");
     }
 
+    /// <summary>
+    /// Looks for the phone on Wi-Fi now, at the user's request, and connects to it if found.
+    ///
+    /// The background loop tries one remembered address every few seconds. That is too slow to wait on
+    /// after pressing a button, and it cannot find a phone whose address has changed (a router hands
+    /// out a new one, or the phone joined another network). So this tries every remembered address at
+    /// once, then asks every address on the laptop's own Wi-Fi network whether the phone's debugging
+    /// port answers, and connects to whatever answers. A device is accepted only if it reports the
+    /// serial number of the phone that was set up over the cable: another device with that port open
+    /// is disconnected again.
+    ///
+    /// It can only find a phone that is still accepting Wi-Fi connections, which a phone stops doing
+    /// when it restarts; the message says so when nothing is found.
+    /// </summary>
+    /// <returns>True when the phone is connected over Wi-Fi at the end.</returns>
+    public async Task<bool> FindNowAsync(Action<string> progress, CancellationToken token = default)
+    {
+        if (PhoneSerial is null)
+        {
+            progress("No phone has been set up yet. Connect it with the cable once; after that it can be found on Wi-Fi.");
+            return false;
+        }
+
+        async Task<bool> Try(string candidate)
+        {
+            string answer;
+            try { (_, answer) = await adb.RunAsync(TimeSpan.FromSeconds(4), "connect", candidate).ConfigureAwait(false); }
+            catch (TimeoutException) { return false; }
+            if (!answer.Contains("connected to", StringComparison.OrdinalIgnoreCase)) return false;
+            string serial;
+            try { (_, serial) = await adb.ShellAsync(candidate, "getprop ro.serialno", TimeSpan.FromSeconds(4)).ConfigureAwait(false); }
+            catch (TimeoutException) { serial = ""; }
+            if (serial.Trim() != PhoneSerial)
+            {
+                try { await adb.RunAsync(TimeSpan.FromSeconds(4), "disconnect", candidate).ConfigureAwait(false); } catch (TimeoutException) { }
+                return false;
+            }
+            if (Address is not null && Address != candidate)
+                try { await adb.RunAsync(TimeSpan.FromSeconds(4), "disconnect", Address).ConfigureAwait(false); } catch (TimeoutException) { }
+            Address = candidate;
+            if (!KnownAddresses.Contains(candidate)) KnownAddresses.Add(candidate);
+            Changed?.Invoke();
+            return true;
+        }
+
+        progress("Looking for the phone at the places it was last seen…");
+        string?[] remembered = [Address, .. KnownAddresses, HotspotAddress()];
+        var first = remembered.Where(c => c is not null).Select(c => c!).Distinct().ToList();
+        // All at once: a wrong address costs four seconds to give up on, and there may be several.
+        var tried = await Task.WhenAll(first.Select(async c => (Candidate: c, Found: await Try(c).ConfigureAwait(false)))).ConfigureAwait(false);
+        if (tried.Any(t => t.Found)) { progress("Found the phone on Wi-Fi. Connecting…"); return true; }
+
+        var networks = LocalWifiNetworks();
+        if (networks.Count == 0)
+        {
+            progress("This laptop is not on a Wi-Fi network, so the phone cannot be looked for. Join the same network as the phone, or use the cable.");
+            return false;
+        }
+        progress("Not where it was last seen. Asking every address on this Wi-Fi network…");
+        var answering = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var hosts = networks.SelectMany(prefix => Enumerable.Range(1, 254).Select(last => $"{prefix}.{last}")).Distinct().ToList();
+        await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = 64, CancellationToken = token }, async (host, cancel) =>
+        {
+            using var client = new System.Net.Sockets.TcpClient();
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            limit.CancelAfter(400);
+            try { await client.ConnectAsync(host, Port, limit.Token).ConfigureAwait(false); answering.Add($"{host}:{Port}"); }
+            catch (Exception e) when (e is System.Net.Sockets.SocketException or OperationCanceledException) { /* nothing listening there */ }
+        }).ConfigureAwait(false);
+
+        foreach (var candidate in answering.Except(first))
+        {
+            if (!await Try(candidate).ConfigureAwait(false)) continue;
+            progress("Found the phone at a new address on this network. Connecting…");
+            return true;
+        }
+        progress("The phone was not found on this Wi-Fi network. Check that it is on the same network as the laptop. " +
+                 "If the phone has been restarted, connect the cable once: a phone stops accepting Wi-Fi connections when it restarts.");
+        return false;
+    }
+
+    /// <summary>The first three numbers of each address this laptop has on a Wi-Fi network ("192.168.0").</summary>
+    private static IReadOnlyList<string> LocalWifiNetworks()
+    {
+        var found = new List<string>();
+        try
+        {
+            foreach (var card in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (card.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211
+                    || card.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                foreach (var address in card.GetIPProperties().UnicastAddresses)
+                {
+                    if (address.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    var parts = address.Address.ToString().Split('.');
+                    if (parts.Length == 4 && parts[0] != "169") found.Add($"{parts[0]}.{parts[1]}.{parts[2]}");
+                }
+            }
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { }
+        return found;
+    }
+
     /// <summary>The gateway of the laptop's Wi-Fi connection: the phone, when the laptop is on the phone's hotspot.</summary>
     private static string? HotspotAddress()
     {
