@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhoneFusion slide guide</title>
+<meta name="claude:search" content="A study guide for the PhoneFusion presentation. It goes through all 26 slides one by one in very easy English: what to say, what the slide means, what to point at, the hard words explained, and short answers to likely questions. A long page of cards with a list of slides at the top.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one readable column of slide cards; each card has the same five parts in the same order. */
+:root {
+  --paper: #f4f6f8;
+  --card: #ffffff;
+  --ink: #16202b;
+  --soft: #55626f;
+  --line: #d5dce3;
+  --accent: #0b6e69;      /* teal: the line you say out loud */
+  --accent-soft: #dff1ef;
+  --ask: #8a4b00;         /* amber-brown: questions */
+  --ask-soft: #fbefdc;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0e151c; --card: #16212b; --ink: #e8eef3; --soft: #a3b1be; --line: #2b3a48;
+    --accent: #5fd3c8; --accent-soft: #123a38; --ask: #f0b866; --ask-soft: #3a2a12;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0e151c; --card: #16212b; --ink: #e8eef3; --soft: #a3b1be; --line: #2b3a48;
+  --accent: #5fd3c8; --accent-soft: #123a38; --ask: #f0b866; --ask-soft: #3a2a12;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 18px; line-height: 1.55; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 18px 80px; display: flex; flex-direction: column; gap: 22px; }
+h1 { font-family: var(--display); font-size: 2.1rem; line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--display); font-size: 1.45rem; line-height: 1.2; margin: 0; text-wrap: balance; }
+h3 { font-size: 0.82rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); margin: 0 0 6px; font-weight: 700; }
+p { margin: 0; }
+.lead { color: var(--soft); max-width: 60ch; }
+.how { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: grid; gap: 8px; }
+.how li { margin-left: 18px; }
+.how ol { margin: 0; padding: 0; display: grid; gap: 6px; }
+nav { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+nav ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 4px 16px; }
+nav a { color: var(--ink); text-decoration: none; display: flex; gap: 8px; padding: 3px 0; font-size: 0.95rem; }
+nav a:hover, nav a:focus-visible { color: var(--accent); text-decoration: underline; }
+nav .n { color: var(--soft); min-width: 1.6em; font-variant-numeric: tabular-nums; }
+.part { font-family: var(--display); font-size: 1.05rem; color: var(--soft); margin-top: 14px; border-top: 2px solid var(--line); padding-top: 14px; }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px 22px 20px; display: grid; gap: 16px; scroll-margin-top: 12px; }
+.head { display: flex; gap: 14px; align-items: baseline; }
+.num { font-family: var(--display); font-size: 1.45rem; color: var(--accent); font-variant-numeric: tabular-nums; min-width: 1.7em; }
+.say { background: var(--accent-soft); border-left: 5px solid var(--accent); border-radius: 6px; padding: 12px 16px; font-size: 1.12rem; font-weight: 700; }
+.say span { display: block; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+ul { margin: 0; padding-left: 20px; display: grid; gap: 5px; }
+dl { margin: 0; display: grid; gap: 6px; }
+dt { font-weight: 700; display: inline; }
+dd { margin: 0; display: inline; color: var(--ink); }
+.word { padding: 2px 0; }
+.qa { background: var(--ask-soft); border-radius: 8px; padding: 12px 16px; display: grid; gap: 10px; }
+.qa h3 { color: var(--ask); }
+.q { font-weight: 700; }
+.a { color: var(--ink); }
+.time { color: var(--soft); font-size: 0.9rem; margin-left: auto; white-space: nowrap; }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--line); padding-top: 16px; }
+@media (max-width: 480px) { body { font-size: 17px; } article { padding: 18px 16px; } }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:grid;gap:10px">
+    <h1>PhoneFusion slide guide</h1>
+    <p class="lead">All 26 slides, one by one, in easy English. Read it once before you present. Each slide has the same five parts, always in the same order.</p>
+  </header>
+
+  <section class="how" aria-label="How to use this guide">
+    <h3>How to use it</h3>
+    <ol>
+      <li><b>Say this</b> is the one sentence written on the slide. Read it out loud. That alone explains the slide.</li>
+      <li><b>What it means</b> is the idea in simple words, for your own understanding.</li>
+      <li><b>Point at</b> tells you where to put your finger on the picture.</li>
+      <li><b>Words to know</b> explains the hard words.</li>
+      <li><b>If they ask</b> gives short answers to likely questions.</li>
+    </ol>
+    <p class="lead">Slides 1 to 21 are the talk. Slides 22 to 26 are extra slides, only for questions.</p>
+  </section>
+
+  <nav aria-label="List of slides"><h3>All slides</h3><ol id="toc"></ol></nav>
+
+  <div id="slides" style="display:flex;flex-direction:column;gap:22px"></div>
+
+  <footer>
+    <p>Every number in this guide was measured on one phone and one laptop. If someone asks about another phone or computer, the honest answer is: not tested yet.</p>
+  </footer>
+</main>
+
+<script>
+// One entry per slide: n, title, time, say (the sentence on the slide), means, point, words, ask.
+const SLIDES = [
+ { n:1, title:"Title", time:"15 s",
+   say:"Use an Android phone from a Windows laptop, explained as an operating system.",
+   means:["PhoneFusion lets you use your Android phone on your laptop screen.","You use the mouse, the keyboard and the touchpad.","In this talk you explain how it works using operating system ideas."],
+   point:["The project name.","Type your own name, course and date on the empty line before you present."],
+   words:[["Operating system (OS)","The main program of a computer. It starts programs, shares the processor between them, and keeps them safe. Windows and Android are operating systems."]],
+   ask:[["What is this project in one line?","It shows my Android phone in a window on Windows and lets me control it, and I built it using operating system ideas."]] },
+
+ { n:2, title:"The gap", time:"20 s",
+   say:"A Mac shows an iPhone in a window; PhoneFusion adds the missing layer for Android on Windows.",
+   means:["On a Mac, an iPhone just appears in a window. Nothing to set up.","On Windows, there is nothing built in that works with every Android phone.","So something is missing. PhoneFusion is that missing part."],
+   point:["Left picture: Mac and iPhone, built in.","Right picture: Windows and Android, missing.","The top row of the stack: that row is what you built."],
+   words:[["Layer","A part of a system that sits on top of another part and adds something to it."],["Built in","It comes with the computer. You do not install anything."]],
+   ask:[["Is it impossible on Windows without your project?","No. Showing the screen is possible with other tools. What is missing is everything around it: staying connected, unlocking, wireless, swipes, sending files. I built that part."],["Did you write the screen picture part?","No. The picture comes from an open-source viewer. I use it without changing it. Everything around it is mine."]] },
+
+ { n:3, title:"One window on the desktop", time:"15 s",
+   say:"Everything is reached from one window: the phone, sending files, and a live monitor.",
+   means:["The app is one simple window.","It has five pages: Home, Send files, OS monitor, Connection, Settings.","You do not need to search in different places."],
+   point:["The five page names on the left.","The Open phone button.","The numbered labels on the screenshot, one by one."],
+   words:[["Live monitor","A screen that shows what the system is doing right now, changing every second."]],
+   ask:[["Where does the phone screen appear?","In its own window, next to this one. You open it with one click on Open phone."]] },
+
+ { n:4, title:"The main idea", time:"15 s",
+   say:"A phone session is many processes and threads, and PhoneFusion manages them like an operating system.",
+   means:["Using the phone is not one program. It is many small programs working together.","Someone must start them, watch them, and help them work together.","PhoneFusion does this job. That is the same job an operating system does."],
+   point:["PhoneFusion in the middle.","The six jobs around it: create, keep alive, let them talk, schedule, protect shared things, limit memory."],
+   words:[["Process","A program that is running."],["Thread","A smaller worker inside a process. One process can have many threads."],["Session","The time when the phone and laptop are connected and working together."]],
+   ask:[["Why do you call it an operating system?","Because it does the same six jobs for its programs that an operating system does: it creates them, restarts them, connects them, schedules their work, protects shared data, and limits memory."]] },
+
+ { n:5, title:"Architecture", time:"15 s",
+   say:"One parent process starts five kinds of child process and reaches the phone through them.",
+   means:["PhoneFusion is the parent. It starts helper programs, called children.","Each child has one job: the connection, the screen picture, touches, phone statistics, sending a file.","The children talk to programs on the phone."],
+   point:["Left box: the laptop. The parent is on the far left.","Middle: the five children inside a dashed box.","Right box: the phone.","Colours: teal is a process, violet is a thread, blue is the phone side."],
+   words:[["Parent process","The program that starts other programs."],["Child process","A program started by the parent."],["Job object","A Windows box that holds processes together. If the parent closes, Windows closes everything in the box."],["Pipe","A one-way tube that carries data from one process to another."],["Socket","A two-way connection, like a phone call between two programs."]],
+   ask:[["Why so many processes and not one?","Each one does a different job. If one crashes, the others keep running, and the parent restarts only the broken one."],["What happens to the children if the app crashes?","Windows closes all of them, because they are inside one job object. Nothing is left running."]] },
+
+ { n:6, title:"Process management", time:"15 s",
+   say:"Every child is created, watched, and restarted if it dies.",
+   means:["The parent starts each child in a careful order.","A thread watches each child. When a child stops, the parent knows.","If the child stopped by mistake, the parent waits a short time and starts it again."],
+   point:["The six numbered boxes at the top, left to right.","The big number: 427 ms.","The white table: the app's own record of one kill and restart."],
+   words:[["Exit code","A number a program gives when it ends. 0 means it ended normally. Another number means a problem."],["Back-off","Waiting a little before trying again. Each time it fails, the wait gets longer."],["Crash loop","When a program keeps crashing again and again. After too many times, the parent gives up."],["Zombie / orphan","A finished process that nobody cleaned up, or a running process whose parent is gone. This design has neither."]],
+   ask:[["How fast does it recover?","A new process is running 427 milliseconds after the old one is killed. You see the picture again in about 2 seconds."],["Why wait before restarting?","If it restarted at once and failed again, it would use the processor for nothing. Waiting gives the problem time to go away."]] },
+
+ { n:7, title:"Inter-process communication", time:"15 s",
+   say:"The parent talks to each child through pipes, and a heartbeat tells it when the phone goes quiet.",
+   means:["Processes cannot read each other's memory. They need a way to send data.","Here they use pipes. Each pipe has its own thread reading it.","The phone app sends a small message every 2 seconds. If none comes for 6 seconds, the link is called dead and the app connects again."],
+   point:["The pipes between the parent and the children.","The timeline with the heartbeat marks.","The place where the heartbeats stop and the link closes."],
+   words:[["IPC","Inter-process communication. How two running programs send data to each other."],["Heartbeat","A small message sent again and again to say: I am still here."],["Time-out","Giving up after waiting too long."]],
+   ask:[["Why a heartbeat?","A broken connection does not always say that it is broken. Silence is the only sign. The heartbeat makes silence easy to see."]] },
+
+ { n:8, title:"A finding about pipes", time:"15 s",
+   say:"On Windows the debug bridge changed raw bytes, so sound now travels as text.",
+   means:["You sent sound through a pipe and it came back broken.","You found two reasons. Going in, the pipe stopped at one special byte. Coming out, extra bytes were added.","The fix: send the sound as text letters. Text passes without damage."],
+   point:["The strip of bytes showing where input stops.","The strip showing the extra byte.","The bars: before the fix and after the fix."],
+   words:[["Byte","One small piece of data, a number from 0 to 255."],["Raw bytes","Data sent exactly as it is, not changed into text."],["Base64","A way to write any data using only normal letters and numbers."],["Loop test","Send something you know, get it back, and compare the two."]],
+   ask:[["How did you find it?","With a loop test. I sent 320,000 sound samples to the phone and back. 322,156 came back. That showed extra bytes were added."],["Is it fixed?","Yes. Sent as text, all 320,000 came back exactly the same."]] },
+
+ { n:9, title:"Threads and synchronisation", time:"15 s",
+   say:"Two threads share work through a buffer; when the buffer is full, the producer waits.",
+   means:["One thread makes work. Another thread uses it. Between them is a small waiting area.","If the waiting area is full, the maker must stop and wait.","This keeps the fast thread from running too far ahead of the slow one."],
+   point:["Top picture: touchpad events going into a queue.","Bottom screenshot: the reader is blocked because the buffer is full."],
+   words:[["Producer","The thread that makes the data."],["Consumer","The thread that uses the data."],["Bounded buffer","A waiting area with a fixed size."],["Semaphore","A counter that threads use to take turns. When it reaches zero, the next thread waits."],["Monitor","A lock together with a way to wait and to wake up."],["Back-pressure","A slow part making the fast part slow down."]],
+   ask:[["Why does the touchpad queue have no limit?","If it blocked, the laptop's mouse pointer would freeze. So that queue is allowed to grow."],["Did you build the buffer yourself?","Yes, twice. Once as a monitor and once with semaphores. You can switch between them while the app runs."]] },
+
+ { n:10, title:"CPU scheduling", time:"15 s",
+   say:"Each file is a process on the link, and a small file overtakes a large one.",
+   means:["Only one file can use the connection at a time. So someone must choose who goes next.","This is the same problem as sharing a processor between programs.","The link is the processor. Each file is a process. A small file can jump ahead of a big one."],
+   point:["The four boxes at the top: processor, process, burst time, time slice.","The coloured bar chart. Follow labels 1 to 4.","The table with waiting, turnaround and response times."],
+   words:[["Scheduling","Choosing who gets the processor next."],["Gantt chart","A bar picture showing who ran, and when."],["Pre-emption","Stopping the one that is running so that another can go."],["Burst time","How much work a process needs. Here it is the size of the file."],["Time slice","One small turn. Here it is one chunk of 256 KB."],["Waiting time","How long a file waited without being sent."],["Turnaround time","Time from when a file arrives to when it is finished."],["Response time","Time from when a file arrives to when it first starts."],["SRTF","Shortest remaining time first. The one with the least work left goes next."]],
+   ask:[["Which policies can it use?","Seven: FCFS, SJF, SRTF, LJF, LRTF, Round Robin, and Priority with ageing."],["Is this a simulation?","No. This chart is a real run on the phone. The times are measured, and every file was checked."],["Can a big file wait forever?","Not with Priority and ageing. A waiting file becomes more important every 10 seconds."]] },
+
+ { n:11, title:"Choosing a policy", time:"15 s",
+   say:"The same files are replayed under seven policies: round robin answers first, but everyone waits longer.",
+   means:["Which policy is best? It depends on the files.","The app takes the real files you sent and tries them again, in a simulation, under every policy.","Then it tells you which one gives the shortest waiting."],
+   point:["The green bar: measured on the real phone.","The amber bars: simulated.","The rule written beside the chart."],
+   words:[["Policy","The rule used to choose who goes next."],["Round Robin","Everyone gets a short turn, again and again."],["Simulated","Calculated by the program, not run for real."],["Context switch","Changing from one process to another."]],
+   ask:[["Why simulate? Why not run each policy for real?","The Wi-Fi speed changes from minute to minute. Two real runs would not be a fair comparison."],["What is the rule?","Lowest average waiting time first. If two are equal, the one with fewer switches wins."]] },
+
+ { n:12, title:"Deadlock", time:"20 s",
+   say:"Locks are always taken in the same order, so deadlock cannot happen; the demonstration shows the alternative.",
+   means:["A deadlock is when two workers each wait for something the other holds. Both wait forever.","The product avoids this with one rule: always take the locks in the same order.","The demonstration turns the rule off, makes a deadlock on purpose, finds it, and fixes it."],
+   point:["Left side: the rule used in the product. Nothing refused, no cycle.","Right side: steps 1 to 5 of the demonstration."],
+   words:[["Lock","A way to let only one thread use something at a time."],["Deadlock","Threads waiting for each other forever."],["Lock ordering","Giving every lock a number and always taking the smaller number first."],["Wait-for graph","A drawing of who is waiting for whom."],["Cycle","A circle in that drawing. A circle means deadlock."],["Victim","The thread that is told to give up its lock so the others can continue."]],
+   ask:[["Does your product ever deadlock?","No. It prevents deadlock by ordering. Finding and fixing a deadlock is shown only as a demonstration."],["Why not the Banker's algorithm?","It needs to know in advance the most each thread will ever ask for. This program does not know that."]] },
+
+ { n:13, title:"Memory management", time:"15 s",
+   say:"A fixed pool of equal buffers keeps memory flat, whatever the size of the file.",
+   means:["The app does not ask for new memory for every piece of a file.","It keeps 29 blocks, all the same size, and uses them again and again.","So a very big file uses the same memory as a small one."],
+   point:["The grid of 29 squares.","The two numbers.","The bars: memory before sending and while sending. They are the same."],
+   words:[["Buffer","A block of memory that holds data for a short time."],["Pool","A fixed set of blocks that are reused."],["Fragmentation","Small useless holes in memory. Equal blocks avoid them."]],
+   ask:[["Why 29 blocks?","Four files can be sent at once. Each needs a few blocks for its buffers and stages. That adds up to 28, plus one spare."],["What did you measure?","A 120 MB file was sent and the memory in use did not grow."]] },
+
+ { n:14, title:"Protection", time:"15 s",
+   say:"The phone's kernel decides what our agent may read: some files are allowed, some are refused.",
+   means:["A normal phone app cannot see other apps. Android does not allow it.","Our small helper on the phone runs as a special user, so it is allowed to read more.","Even then, the phone refuses some things. The monitor shows this honestly."],
+   point:["The agent box on the phone side.","The list of what it can read.","The item marked refused."],
+   words:[["Kernel","The centre of an operating system. It controls the hardware and decides who may do what."],["Agent","Our small helper program running on the phone."],["Shell user","A special user with more rights than a normal app, but less than full control."],["/proc","A folder of files where the kernel shows information about running processes."],["Permission","Being allowed to do something."]],
+   ask:[["What do you do when the phone says no?","The monitor writes 'not readable here'. It never shows a fake zero."],["How is the saved PIN kept safe?","It is stored locked. It opens only after the laptop checks your fingerprint."]] },
+
+ { n:15, title:"One swipe, end to end", time:"15 s",
+   say:"One swipe passes through thirteen steps and shows on screen about 75 milliseconds later.",
+   means:["This slide follows one swipe from your fingers to the phone, and the picture back to your screen.","Steps 1 to 7 take the touch to the phone.","Steps 8 to 13 bring the picture back."],
+   point:["Step 1, your fingers on the touchpad.","Step 7, the touch reaching the phone.","Step 13, the picture on the laptop.","The number 75 ms."],
+   words:[["Millisecond (ms)","One thousandth of a second. 75 ms is less than a tenth of a second."],["Hook","A way to ask Windows to tell you about every mouse or touchpad event."],["Encoder / decoder","The encoder makes the video small to send. The decoder turns it back into a picture."],["Median","The middle value. Half the results are faster and half are slower."]],
+   ask:[["Can it be faster?","I tried four different settings. None made it faster. About 75 ms is the limit of this design."],["How did you measure it?","The laptop sends a touch and watches the window until it changes. It did this 30 times."]] },
+
+ { n:16, title:"Measured results", time:"15 s",
+   say:"These numbers were measured on the real phone, each with its condition.",
+   means:["These are the main results of the project.","Every number was really measured. None is a guess.","All of them come from one phone and one laptop."],
+   point:["Each big number, one by one, with the small line under it."],
+   words:[["Condition","How the test was done. For example: on the cable, or over Wi-Fi."],["SHA-256","A kind of fingerprint of a file. If it is the same on both sides, the file arrived without any change."]],
+   ask:[["What are the main numbers?","75 ms from touch to picture. 427 ms to restart a killed process. About 1.2 s to the first picture. A 120 MB file sent and checked. 1.5 s to unlock by fingerprint."],["Are these averages?","Each one has its condition written under it. Some are the middle value of many tries. Some are one real run."]] },
+
+ { n:17, title:"The OS monitor", time:"15 s",
+   say:"The monitor shows the whole system live, and every panel is one idea from this talk.",
+   means:["This is the live dashboard inside the app.","Each box shows one operating system idea, with real numbers that change every second.","It is the whole talk on one screen."],
+   point:["The eight numbered panels, in order.","The list on the right that names each one."],
+   words:[["Panel","One box on the dashboard."],["Live","Happening now, not recorded."]],
+   ask:[["Are the numbers on this slide results?","No. They are just what the screen showed at the moment of the picture."],["Does the monitor slow the phone?","The phone helper runs only while the monitor is open. When it is closed, the phone pays nothing."]] },
+
+ { n:18, title:"Close-up: the system map", time:"15 s",
+   say:"The running app draws its own architecture: every process, pipe and socket.",
+   means:["This is the same drawing as the architecture slide.","But here the app draws it by itself, with live numbers.","You can see each child, its number, and data moving in the pipes."],
+   point:["The parent box.","Each child with its PID.","A pipe with data moving.","The phone side."],
+   words:[["PID","Process ID. The number the operating system gives to each running program."],["System map","A picture of all the parts and how they are connected."]],
+   ask:[["How does the app know all this?","It asks Windows for the processes and counts the bytes in each pipe."]] },
+
+ { n:19, title:"Close-up: the file path", time:"15 s",
+   say:"Here are the file queue, the buffers, the memory pool and the two locks, all live.",
+   means:["This is the path a file takes, shown live.","You can see files waiting, buffers filling, memory blocks in use, and locks being taken."],
+   point:["The file queue.","The buffers.","The pool of blocks.","The two locks."],
+   words:[["Queue","A line of things waiting for their turn."]],
+   ask:[["Which earlier slides do these panels match?","Scheduling, synchronisation, memory and deadlock. Slides 9 to 13."]] },
+
+ { n:20, title:"Limits and next steps", time:"15 s",
+   say:"It is tested on one phone and one laptop, and these are its limits.",
+   means:["This slide is honest about what does not work yet.","Saying the limits yourself is better than waiting for someone to find them."],
+   point:["The list of limits.","The list of next steps."],
+   words:[["USB debugging","A setting on the phone that lets a computer control it. It must be switched on once."]],
+   ask:[["What are the limits?","One phone and one laptop tested. USB debugging must be switched on once. Files go only from laptop to phone. Phone calls through the laptop are not finished and are switched off."],["What is next?","A second phone, files in both directions, notifications, and calls."]] },
+
+ { n:21, title:"Live demonstration", time:"15 s",
+   say:"Now six things happen on screen, one for each operating-system idea.",
+   means:["Now you show the real app.","Do the six steps in the order on the slide.","End with: a phone session, run as a small operating system. Thank you."],
+   point:["Step 1: open the phone and swipe.","Step 2: end the mirror process and read out the recovery time.","Step 3: send one big file and two small files. Watch a small one go first.","Step 4: show a reader blocked on a full buffer.","Step 5: make a deadlock with ordering off, then on.","Step 6: finish on the monitor."],
+   words:[["Demonstration","Showing the real thing working."]],
+   ask:[["What if the phone is not connected during the demo?","The app has a preview mode. It shows the same screens with sample data, and a banner on the screen says it is a preview."]] },
+
+ { n:22, title:"Compatibility (extra)", time:"questions",
+   say:"It is tested on one phone and one laptop; the rest is expected, not proven.",
+   means:["Use this slide if someone asks: will it work on my phone or my computer?","Tested means you really tried it. Expected means it should work, but nobody tried."],
+   point:["The Tested column.","The Expected column.","The Not working column."],
+   words:[["Compatibility","Which phones and computers it works with."]],
+   ask:[["Does it work on an iPhone?","No. It is only for Android phones."],["Does it work on Windows 10?","It should, but it has not been tried. Only Windows 11 was tested."]] },
+
+ { n:23, title:"The wireless link (extra)", time:"questions",
+   say:"After one cable connection, the session moves to Wi-Fi by itself.",
+   means:["You plug in the cable one time.","After that the app finds the phone on Wi-Fi alone.","If the phone restarts, you need the cable once more."],
+   point:["The four steps.","The four numbers."],
+   words:[["Hotspot","When the phone makes its own Wi-Fi network and the laptop joins it."]],
+   ask:[["Is Wi-Fi slower than the cable?","A little. 84 ms over Wi-Fi and 75 ms on the cable."],["Why is the cable needed again after a restart?","The phone forgets the wireless setting when it restarts."]] },
+
+ { n:24, title:"Fingerprint unlock (extra)", time:"questions",
+   say:"The laptop's fingerprint reader releases the saved PIN, and PhoneFusion types it on the phone.",
+   means:["Your phone's own fingerprint cannot be sent to the laptop. The phone keeps it inside.","So the laptop checks your finger itself.","If it is you, the app opens the saved PIN and types it on the phone."],
+   point:["The steps of the flow, in order.","The time: about 1.5 seconds."],
+   words:[["PIN","The number code that unlocks the phone."],["Encrypted","Locked with a secret key so nobody can read it."]],
+   ask:[["Is it safe to save the PIN?","It is saved locked. It opens only after the laptop accepts your fingerprint. Anyone who can pass that check on your account could open it."],["Why does the screen go black for a moment?","Android hides the PIN screen from every screen copy. That is a safety rule of the phone."]] },
+
+ { n:25, title:"Checks, and topics not used (extra)", time:"questions",
+   say:"Automated tests check the claims, and the topics not used are listed openly.",
+   means:["The project has many automatic tests.","Some tests check that the project does not claim things that are not true.","Some operating system topics are not used at all, and the slide says so."],
+   point:["The test numbers.","The list of topics not used."],
+   words:[["Automated test","A small program that checks that another program works correctly."]],
+   ask:[["Which topics are not used?","The Banker's algorithm, memory fitting (first, best and worst fit), and disk scheduling."],["How many tests are there?","More than two hundred for the laptop side. Run them before the talk if you want to say how many pass."]] },
+
+ { n:26, title:"Built on (extra)", time:"questions",
+   say:"The screen picture comes from open-source software, used unmodified; the rest was written for this project.",
+   means:["You did not write the part that shows the phone screen.","That part is free, open software. You use it without changing it.","Everything around it is your own work."],
+   point:["The list of what is used from others.","The list of what was written for this project."],
+   words:[["Open source","Software that anyone may read and use for free."],["Unmodified","Not changed."],["Licence","The rules for using someone else's software."]],
+   ask:[["So what exactly did you build?","The part that starts and restarts the processes, the pipes, the wireless link, the unlock, the phone-like swipes, the file sending with scheduling, the monitor, and the helper on the phone."]] },
+];
+
+const toc = document.getElementById('toc');
+const out = document.getElementById('slides');
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+SLIDES.forEach(s => {
+  if (s.n === 1 || s.n === 22) out.append(el('div', 'part', s.n === 1 ? 'The talk: slides 1 to 21' : 'Extra slides, only for questions: 22 to 26'));
+
+  const li = el('li'); const a = el('a'); a.href = '#slide-' + s.n;
+  a.append(el('span', 'n', s.n + '.'), el('span', null, s.title)); li.append(a); toc.append(li);
+
+  const card = el('article'); card.id = 'slide-' + s.n;
+  const head = el('div', 'head');
+  head.append(el('span', 'num', String(s.n)), el('h2', null, s.title), el('span', 'time', s.time));
+  card.append(head);
+
+  const say = el('p', 'say'); say.append(el('span', null, 'Say this')); say.append(document.createTextNode(s.say)); card.append(say);
+
+  const means = el('section'); means.append(el('h3', null, 'What it means'));
+  const ul = el('ul'); s.means.forEach(m => ul.append(el('li', null, m))); means.append(ul); card.append(means);
+
+  const point = el('section'); point.append(el('h3', null, 'Point at'));
+  const ul2 = el('ul'); s.point.forEach(m => ul2.append(el('li', null, m))); point.append(ul2); card.append(point);
+
+  const words = el('section'); words.append(el('h3', null, 'Words to know'));
+  const dl = el('dl'); s.words.forEach(([w, d]) => { const row = el('div', 'word'); row.append(el('dt', null, w + ': '), el('dd', null, d)); dl.append(row); });
+  words.append(dl); card.append(words);
+
+  const qa = el('section', 'qa'); qa.append(el('h3', null, 'If they ask'));
+  s.ask.forEach(([q, ans]) => { const row = el('div'); row.append(el('p', 'q', q), el('p', 'a', ans)); qa.append(row); });
+  card.append(qa);
+
+  out.append(card);
+});
+
+// Open on the slide named in the address, if there is one.
+if (location.hash) { const target = document.getElementById(location.hash.slice(1)); if (target) target.scrollIntoView(); }
+</script>
+</body>
+</html>
