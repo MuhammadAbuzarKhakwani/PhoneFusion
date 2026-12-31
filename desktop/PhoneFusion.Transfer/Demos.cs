@@ -93,6 +93,86 @@ public static class Demos
         return lines;
     }
 
+    /// <summary>One moment of a deadlock run: when it happened, what happened, and the graph as it stood.</summary>
+    /// <param name="Cycle">Set on the step where the detector found a cycle: thread, lock, thread, lock, ... back to the first thread.</param>
+    public sealed record DeadlockStep(double Milliseconds, string Text, LockGraph Graph, IReadOnlyList<string>? Cycle = null);
+
+    /// <summary>
+    /// The same provocation as <see cref="OppositeLockOrder"/>, recorded step by step with the
+    /// resource-allocation graph at each step, so it can be drawn. Two real threads and the real
+    /// <see cref="LockManager"/>; the two locks have the names and ranks of the ones the transfer path
+    /// uses, but this is a separate manager: nothing here touches a transfer.
+    ///
+    /// Ordering off: the circular wait forms, the detector finds it on the real graph, the thread that
+    /// closed the cycle is the victim, releases what it holds, waits, and tries again in rank order.
+    /// Ordering on: the out-of-order request is refused before anyone waits, so no cycle can form.
+    /// </summary>
+    public static IReadOnlyList<DeadlockStep> DeadlockTimeline(bool enforceOrder)
+    {
+        var manager = new LockManager { EnforceOrder = enforceOrder };
+        var table = manager.Create("transfer table", 10);
+        var folder = manager.Create("phone folder", 20);
+        var steps = new List<DeadlockStep>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        void Say(string text, IReadOnlyList<string>? cycle = null)
+        {
+            var graph = manager.Snapshot();
+            lock (steps) steps.Add(new DeadlockStep(clock.Elapsed.TotalMilliseconds, text, graph, cycle));
+        }
+        IReadOnlyList<string>? found = null;
+        // Raised inside the manager while the closing edge is still in the graph.
+        manager.DeadlockDetected += cycle => { found = cycle; Say("Detector: this request would close a cycle in the wait-for graph", cycle); };
+
+        using var bothHoldOne = new Barrier(2);
+        using var firstIsWaiting = new ManualResetEventSlim();
+
+        var one = new Thread(() =>
+        {
+            using (table.Acquire())
+            {
+                Say("send 1 holds 'transfer table'");
+                bothHoldOne.SignalAndWait(3000);
+                Say("send 1 requests 'phone folder' (rank 20 after rank 10: in order)");
+                firstIsWaiting.Set();
+                using (folder.Acquire()) Say("send 1 holds both locks and does its work");
+            }
+            Say("send 1 released both locks");
+        }) { Name = "send 1", IsBackground = true };
+
+        var two = new Thread(() =>
+        {
+            try
+            {
+                using (folder.Acquire())
+                {
+                    Say("send 2 holds 'phone folder'");
+                    bothHoldOne.SignalAndWait(3000);
+                    firstIsWaiting.Wait(3000);
+                    // Let send 1 reach its wait, so that the edge is in the graph when this request arrives.
+                    for (var i = 0; i < 200 && manager.Snapshot().Waits.Count == 0 && !enforceOrder; i++) Thread.Sleep(5);
+                    if (!enforceOrder) Say("send 1 is now waiting for 'phone folder', which send 2 holds");
+                    Say("send 2 requests 'transfer table' (rank 10 after rank 20: out of order)");
+                    using (table.Acquire()) Say("send 2 holds both locks");
+                }
+            }
+            catch (DeadlockException) { Say("Recovery: send 2 is the victim. It gives up 'phone folder' and backs off"); }
+            catch (LockOrderException) { Say("Prevention: the request is refused at once. send 2 gives up 'phone folder'; nobody waited"); }
+
+            Thread.Sleep(30); // back off, as a retry would
+            using (table.Acquire())
+            using (folder.Acquire())
+                Say("send 2 tries again in rank order and holds both locks");
+            Say("send 2 released both locks");
+        }) { Name = "send 2", IsBackground = true };
+
+        one.Start(); two.Start();
+        var ended = one.Join(8000) & two.Join(8000);
+        Say(ended
+            ? found is null ? "Both threads finished. No cycle ever formed." : "Both threads finished. The deadlock was found and broken."
+            : "THREADS HUNG");
+        lock (steps) return steps.ToArray();
+    }
+
     public sealed record CacheRow(string Policy, IReadOnlyList<double> HitRatios);
 
     /// <summary>Replays one browsing-style access pattern through each replacement policy at several cache sizes.</summary>

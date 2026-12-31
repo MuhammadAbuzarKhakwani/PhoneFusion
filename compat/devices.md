@@ -1,4 +1,4 @@
-# Test devices and results
+﻿# Test devices and results
 
 One section per phone. Results are what was observed on that phone with the build named; nothing here is inferred.
 
@@ -257,3 +257,53 @@ Tested with the power key over adb, panel state read from SurfaceFlinger (powerM
 - wake caused by a click in the laptop window: panel switched off again: pass (seen when the user clicked during the test).
 Not tested: the real power button, tap-to-wake, lifting the phone, a notification lighting the screen (each should
 count as "not the laptop" by the same rule). Touches on the panel while it is dark still reach the phone; not addressed.
+
+## Sending files to the phone through the scheduler, 2026-12-31 (moto g stylus 2025, Android 15, over Wi-Fi, phone locked for part of it, mirror window open throughout)
+
+Transport checked first. A file holding every byte value 64 times plus runs of 0x1A, CR, LF and NUL (17,084 bytes)
+and 3 MB of random bytes, written with `adb exec-in "cat > file"`: SHA-256 on the phone equal to the laptop's in both
+cases. So `exec-in` is binary-safe here, unlike `adb shell` (stops at 0x1A). One thing found: `exec-in` returned
+before the phone had written the last bytes (a hash taken at once was that of an empty file, the size 16,382 of
+17,084). The check therefore waits until the file has its full size before hashing.
+
+Names: a file called `PF tést 'q' ünï 文件 $(x).txt` arrived under exactly that name (single-quote quoting; nothing expanded).
+A zero-byte file arrived as a zero-byte file. Sending a name already present gave `notes (1).txt`, `notes (2).txt`.
+
+Scheduling, measured (chunk 256 KiB; times in seconds; every file's SHA-256 matched):
+
+| Run | Files, in order of arrival | Policy | Avg wait | Avg turnaround | Avg response | Switches | Pre-emptions | Link |
+|---|---|---|---|---|---|---|---|---|
+| A | 24 MB at 0 s; 2 MB, 600 KB, 20 KB at 2.3 s | SRTF | 1.26 | 3.49 | 0.55 | 4 | 1 | 3.0 MB/s |
+| B | the same | FCFS | 0.79 | 1.78 | 0.79 | 3 | 0 | 6.7 MB/s |
+| C | three of 4 MB together | RR, quantum 4 chunks, semaphore buffers | 1.06 | 1.63 | 0.30 | 11 | 9 | 7.0 MB/s |
+| H | two of 4 MB at 0 s; 600 KB, 20 KB, 2 MB at 1.0 s | SRTF | 1.63 | 2.99 | 1.44 | 5 | 1 | 1.6 MB/s |
+
+In A the 24 MB file was pre-empted at 2.4 s; the 20 KB file waited 0.10 s, the 600 KB file 0.42 s, the 2 MB file 1.70 s,
+and the large file 2.84 s in all. Runs A and B cannot be compared with each other: the Wi-Fi link was more than twice
+as fast during B (the 24 MB file was finished before the small ones had waited long). That is why the app compares
+policies by replaying one recorded workload, and labels those rows as simulated.
+Each file costs a few tenths of a second besides its bytes (claim a name, start the ADB process, wait for it to end):
+the 20 KB file was on the link 0.26 to 0.55 s. The replay is given that cost, fitted from the delivered files.
+
+Back-pressure and memory: over runs A to C 518 chunks went through the stage buffers; a producer found its buffer full
+and blocked 328 times; at most 21 of the 29 pool blocks were in use at once; no rent ever waited.
+
+120 MB file: delivered in 64.4 s at 1.86 MB/s, SHA-256 equal (checked independently with sha256sum on both sides);
+PhoneFusion's working set stayed at about 200 MB, the same as before the transfer.
+An earlier attempt at the same file failed at the end: the whole ADB connection over Wi-Fi was lost ("connection
+terminated: write failed", heartbeats missed for 7.6 s). The file was reported as "could not be checked: device
+offline", nothing was left under the final name, and the temporary file was removed when the phone came back 1 s later.
+Cancelled part-way (4.7 MB of 120 MB written): the temporary file was gone from the phone afterwards and no ADB
+process was left.
+
+Reported by the user during the 120 MB runs: the mirrored screen lagged. Touches, video and the file share one Wi-Fi
+link. Change made: while the pointer is over the phone window, sending rests after each chunk for twice the time the
+chunk took (at most a third of the link). Checked by a unit test only; not yet measured on the phone.
+
+Other checks in the same session: ending the mirror process from the Processes view: exit code 1 collected at
+169 ms, delay 250 ms chosen, new process running at 427 ms. Priority class of the ADB server child set to Below
+normal and affinity to 0x3 from the app; read back with PowerShell as BelowNormal and 3; set back afterwards.
+
+Not tested: USB (all of the above was Wi-Fi), files over 120 MB, more than five files at once, two files with the
+same name queued in the same instant, a phone with full storage, Android versions other than 15.
+

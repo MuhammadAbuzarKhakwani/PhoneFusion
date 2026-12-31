@@ -35,6 +35,10 @@ public sealed class Settings
     public bool InstantTouchFeedback { get; set; } = true;
     /// <summary>Over Wi-Fi, send a smaller, lighter picture than the chosen quality asks for.</summary>
     public bool LighterOverWifi { get; set; } = true;
+    /// <summary>The scheduling policy for files sent to the phone (a key from SendPolicies). SRTF: a small file is not kept waiting behind a large one.</summary>
+    /// <summary>File sending rests after every chunk while the pointer is over the phone window, so touches and video come first.</summary>
+    public bool TransfersYieldToPhoneWindow { get; set; } = true;
+    public string TransferPolicy { get; set; } = "srtf";
     public string? WirelessAddress { get; set; }
     public string? WirelessPhoneSerial { get; set; }
     public List<string> WirelessKnownAddresses { get; set; } = [];

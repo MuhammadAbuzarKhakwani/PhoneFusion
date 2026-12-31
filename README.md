@@ -1,6 +1,12 @@
 ﻿# PhoneFusion
 
 Use an Android phone from a Windows laptop as a window on the desktop. Operating Systems semester project.
+
+On a Mac, an iPhone appears in a window with nothing to set up. Android and Windows have no built-in equivalent
+that works for any phone on any PC: Microsoft's Phone Link mirrors the screen only on selected phone models, and
+the open tool scrcpy mirrors any phone but is a bare command-line viewer. PhoneFusion builds the missing layer on
+top of an unmodified scrcpy (supervision, wireless set-up, unlock, touch, a dashboard, sending files), and that
+layer is made of operating-system mechanisms. `docs/apple-parity.md` compares the two feature by feature.
 Scope: `docs/PhoneFusion - Scope and Feature Specification.pdf`. Plan: `docs/DEVELOPMENT_PLAN.md`.
 
 ## Build and run
@@ -15,6 +21,31 @@ dotnet run --project desktop\PhoneFusion.App
 
 PhoneFusion starts in the notification area. With a phone plugged in and USB debugging allowed,
 press **Ctrl+Alt+P** or click the tray icon to open the phone.
+
+## OS concepts and where to see them
+
+Everything here is read from the running app unless it says otherwise. Tray icon, **OS live views** (or the
+tiles on the dashboard) opens four views, drawn four times a second:
+
+| View | What it shows, live | Course topic |
+|---|---|---|
+| Scheduling | Files sent to the phone (**Send files to phone…**, or drop them on the window) share one link. A Gantt chart drawn from the real writes; measured response, waiting and turnaround time per file; pre-emptions marked. The recorded arrivals and sizes are replayed under FCFS, SJF, SRTF, Round Robin, priority with ageing, LJF and LRTF, and the policy with the lowest average wait is named, with its figures (simulated rows are labelled). One click switches policy | CPU scheduling (Labs 5, 6) |
+| In parallel | The threads and the `adb exec-in` child process of every file in progress; the two bounded buffers per file filling and emptying; which stage is blocked; the fixed buffer pool. The buffers can be built from a monitor or from two semaphores and a mutex | Threads, producer-consumer, semaphores, monitors (Labs 7, 10); fixed-size allocation |
+| Deadlock | The transfer path's two ranked locks and their wait-for graph (prevention by lock order, in force). A button makes two real threads deadlock with ordering off: the cycle is found on the real graph and one thread backs off; with ordering on the request is refused. Headed as a demonstration | Deadlock (Labs 7, 9) |
+| Processes | PhoneFusion's children with PID, parent, priority class, affinity, CPU time and memory read back from Windows. Set a child's priority class or cores. End a child and see the exit code, the back-off delay, the new PID and the measured recovery time | Processes, wait and exit status (Labs 3, 4) |
+
+**OS concepts** (tray) is the written record behind the views: for each concept the problem, the mechanism, the
+files, the evidence and the lab, plus a lab-by-lab table that lists what is *not* used (Banker's algorithm, memory
+fits, disk scheduling, and the block cache, which is replay only). **Guided tour** in the live window steps through
+eight things to say and click. **Save OS report…** writes all of it, with the figures of the moment, to one HTML file.
+
+`PhoneFusion.exe --os-preview` opens the same windows without a phone (stand-in child processes, files "sent" to a
+temporary folder; a banner says so). `--os-preview-shots=<folder>` draws every page to PNG files.
+
+Sending files: each file is written by its own `adb exec-in` process to `/sdcard/Download/PhoneFusion/` under a
+temporary name, its SHA-256 is compared with `sha256sum` on the phone, and only then is it renamed. A name already
+on the phone is never overwritten (`name (1).ext`). While the pointer is over the phone window, sending rests after
+every chunk so that touches and video come first (`TransfersYieldToPhoneWindow` in the settings file).
 
 ## Package for another computer
 

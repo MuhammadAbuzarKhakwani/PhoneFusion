@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Windows.Forms;
 using PhoneFusion.Core.Engine;
 
@@ -17,6 +17,8 @@ public interface ITrayActions
     void TurnOffFingerprintUnlock();
     void ShowDashboard();
     void ShowConcepts();
+    void SendFiles();
+    void ShowOsLive();
     void ShowStatus();
     void Exit();
 }
@@ -33,6 +35,8 @@ public sealed class TrayIcon : IDisposable
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open phone\tCtrl+Alt+P", null, (_, _) => actions.OpenPhone());
         menu.Items.Add("Dashboard", null, (_, _) => actions.ShowDashboard());
+        menu.Items.Add("Send files to phone…", null, (_, _) => actions.SendFiles());
+        menu.Items.Add("OS live views", null, (_, _) => actions.ShowOsLive());
         menu.Items.Add("OS concepts", null, (_, _) => actions.ShowConcepts());
 
         var camera = new ToolStripMenuItem("Camera");

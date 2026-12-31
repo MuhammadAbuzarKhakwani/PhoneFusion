@@ -32,6 +32,8 @@ public partial class App : System.Windows.Application, ITrayActions
     private DashboardWindow? _dashboard;
     private TouchRipple? _ripple;
     private CallBridge? _calls;
+    private PhoneFusion.Transfer.Send.SendEngine? _send;
+    private OsLiveWindow? _osLiveWindow;
     private long _nextSwipeWake, _nextLockCheck;
     private WirelessLink? _wireless;
     private string? _activeSerial; // the connection the phone-side pieces are running over
@@ -111,6 +113,18 @@ public partial class App : System.Windows.Application, ITrayActions
             }
             _supervisor.DevicesChanged += devices => _status.SetDeviceStatus(Describe(devices));
 
+            // Sending files to the phone. The engine starts no thread and no process until a file is added.
+            _send = new PhoneFusion.Transfer.Send.SendEngine(
+                new AdbFileSink(_supervisor, () => _supervisor.Devices.FirstOrDefault(d => d.State == DeviceState.Device)?.Serial), _settings.TransferPolicy);
+            _send.Log += line =>
+            {
+                Log(line);
+                if (line.StartsWith("transfer policy: ") && _send.PolicyKey != _settings.TransferPolicy) { _settings.TransferPolicy = _send.PolicyKey; _settings.Save(); }
+            };
+            if (_settings.TransfersYieldToPhoneWindow)
+                _send.YieldToInteractive = () => IsOpen(_mirror) && _mirror!.ProcessId is { } engine && EngineWindow.PointerIsOver(engine);
+            _send.Finished += item => { if (item.State == PhoneFusion.Transfer.Send.SendState.Failed) _tray?.Notify($"{item.Name} was not sent: {item.Error}"); };
+
             // The phone-side pieces: the companion app's control link and the statistics agent.
             if (PhonePackages.Find(AppContext.BaseDirectory) is { } packages)
             {
@@ -181,6 +195,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 };
             }
             else Log("Phone-side packages not found. Build the android folder to enable the dashboard and the phone app.");
+            if (e.Args.Contains("--os-live")) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowOsLive);
             if (e.Args.Contains("--concepts")) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowConcepts);
             if (e.Args.Contains("--dashboard"))
             {
@@ -291,7 +306,9 @@ public partial class App : System.Windows.Application, ITrayActions
             {
                 if (!System.IO.File.Exists(trigger)) return;
                 string[] request;
-                try { request = System.IO.File.ReadAllText(trigger).Trim().Split(' '); System.IO.File.Delete(trigger); } catch (System.IO.IOException) { return; }
+                string whole;
+                try { whole = System.IO.File.ReadAllText(trigger).Trim(); request = whole.Split(' '); System.IO.File.Delete(trigger); } catch (System.IO.IOException) { return; }
+                if (request[0] == "os") { OsTestHook(whole); return; } // the OS views need no phone window
                 if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } pid) { Log("test swipe: the phone window is not open"); return; }
                 IntPtr window;
                 try { using var engine = Process.GetProcessById(pid); window = engine.MainWindowHandle; } catch (ArgumentException) { return; }
@@ -750,6 +767,75 @@ public partial class App : System.Windows.Application, ITrayActions
         RefreshLinkText();
     }
 
+    /// <summary>
+    /// Commands for the automated checks of the OS views, so that nothing has to press real keys or
+    /// move the real pointer. First line "os &lt;verb&gt; [arguments]"; "os send" takes one path per further line.
+    /// </summary>
+    private void OsTestHook(string text)
+    {
+        var lines = text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var words = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var verb = words.Length > 1 ? words[1] : "";
+        var argument = words.Length > 2 ? words[2] : "";
+        try
+        {
+            switch (verb)
+            {
+                case "show": ShowOsLive(); _osLiveWindow!.Show(argument); break;
+                case "send":
+                    var priority = int.TryParse(argument, out var p) ? p : 1;
+                    var refused = _send?.Enqueue(lines.Skip(1), priority) ?? ["no engine"];
+                    Log($"test: queued {lines.Length - 1 - refused.Count} files{(refused.Count > 0 ? "; refused: " + string.Join("; ", refused) : "")}");
+                    break;
+                case "policy": _send?.SetPolicy(argument); break;
+                case "buffers": if (_send is not null) _send.SemaphoreBuffers = argument == "semaphore"; Log($"test: stage buffers built from {argument}"); break;
+                case "cancel": _send?.CancelAll(); break;
+                case "clear": _send?.ClearFinished(); break;
+                case "kill": ShowOsLive(); _osLiveWindow!.Show("processes"); Log($"test: kill {argument}: {_osLiveWindow.KillAndWatch(argument)}"); break;
+                case "priority":
+                    var child = _supervisor is null ? null : OsLive.ChildrenOf(_supervisor).FirstOrDefault(c => c.Name == argument);
+                    var wanted = Enum.Parse<PhoneFusion.Core.Native.ProcessPriority>(words[3]);
+                    Log($"test: priority of {argument} to {wanted}: {child?.SetPriorityNow(wanted)}");
+                    break;
+                case "affinity":
+                    var pinned = _supervisor is null ? null : OsLive.ChildrenOf(_supervisor).FirstOrDefault(c => c.Name == argument);
+                    Log($"test: affinity of {argument} to {words[3]}: {pinned?.SetAffinityNow(Convert.ToUInt64(words[3], 16))}");
+                    break;
+                case "report": Log($"test: report: {OsReportGather.Save(LiveSources(), lines[1]) ?? "saved"}"); break;
+                case "dump":
+                    if (_send is null) break;
+                    System.IO.File.WriteAllText(lines[1], System.Text.Json.JsonSerializer.Serialize(_send.Snapshot(), new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                    break;
+                case "shot":
+                    ShowOsLive();
+                    OsPreview.SaveWindow(_osLiveWindow!, lines[1]);
+                    Log($"test: picture saved");
+                    break;
+                default: Log($"test: unknown os command '{verb}'"); break;
+            }
+        }
+        catch (Exception e) { Log($"test: os {verb} failed: {e.Message}"); }
+    }
+
+    public void SendFiles()
+    {
+        if (_send is null) { _tray?.Notify("Files cannot be sent: the engine files were not found."); return; }
+        var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Send files to the phone" };
+        if (dialog.ShowDialog() != true) return;
+        var refused = _send.Enqueue(dialog.FileNames);
+        if (refused.Count > 0) _tray?.Notify("Not sent: " + string.Join("; ", refused));
+        ShowOsLive();
+        _osLiveWindow!.Show("scheduling");
+    }
+
+    public void ShowOsLive()
+    {
+        _osLiveWindow ??= new OsLiveWindow(LiveSources(), ShowConcepts, path => OsReportGather.Save(LiveSources(), path));
+        _osLiveWindow.Show();
+        if (_osLiveWindow.WindowState == WindowState.Minimized) _osLiveWindow.WindowState = WindowState.Normal;
+        _osLiveWindow.Activate();
+    }
+
     private ConceptsWindow? _concepts;
 
     public void ShowConcepts()
@@ -788,6 +874,9 @@ public partial class App : System.Windows.Application, ITrayActions
         HoldsSingleInstanceLock = () => _singleInstance is not null,
         OpenDashboard = ShowDashboard,
         KillChild = name => _supervisor is not null && OsLive.Kill(_supervisor, name),
+        Send = () => _send,
+        SwipeQueueDepth = () => _settings.TouchpadSwipes ? _swipe?.QueueDepth : null,
+        OpenLiveView = tab => { ShowOsLive(); _osLiveWindow!.Show(tab); },
     };
 
     public void ShowStatus()
@@ -803,6 +892,7 @@ public partial class App : System.Windows.Application, ITrayActions
         _hotkey?.Dispose();
         _clicks?.Dispose();
         _tray?.Dispose();
+        _send?.Dispose();
         if (_link is not null) await _link.DisposeAsync();
         if (_supervisor is not null) await _supervisor.DisposeAsync();
         Shutdown();

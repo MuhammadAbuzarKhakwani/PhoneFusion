@@ -14,7 +14,14 @@ public sealed class Chunk(PooledBuffer buffer, int index, int length) : IDisposa
     public void Dispose() => buffer.Dispose();
 }
 
-public sealed record PipelineResult(long Bytes, int Chunks, byte[] FileHash);
+public sealed record PipelineResult(long Bytes, int Chunks, byte[] FileHash)
+{
+    /// <summary>
+    /// The plain SHA-256 of the bytes in order, as "sha256sum" prints it; null unless
+    /// <see cref="ChunkPipeline.HashContent"/> was set.
+    /// </summary>
+    public byte[]? ContentHash { get; init; }
+}
 
 /// <summary>
 /// The sender's three-stage pipeline (OS4): read, hash, send. Each stage is its own thread; the stages
@@ -29,12 +36,26 @@ public sealed class ChunkPipeline(BufferPool pool, Func<IBoundedBuffer<Chunk>> n
     public ChunkPipeline(BufferPool pool, int stageCapacity = 4)
         : this(pool, () => new MonitorBoundedBuffer<Chunk>(stageCapacity)) { }
 
+    /// <summary>
+    /// Also compute the ordinary SHA-256 of the whole stream in the hash stage. Sending to a phone needs
+    /// it: the far end can only run "sha256sum", which knows nothing about chunk hashes.
+    /// </summary>
+    public bool HashContent { get; init; }
+
+    /// <summary>Start of the three stage threads' names, as Windows will list them.</summary>
+    public string ThreadPrefix { get; init; } = "pipeline-";
+
+    /// <summary>Called with each pair of stage buffers a run creates (read to hash, hash to send), so a live view can watch them fill.</summary>
+    public Action<IBoundedBuffer<Chunk>, IBoundedBuffer<Chunk>>? BuffersCreated { get; init; }
+
     /// <summary>Runs the pipeline to the end of <paramref name="source"/>. Blocks the calling thread.</summary>
     /// <param name="sink">Called on the send thread for each chunk, in order. May block (that is back-pressure).</param>
     public PipelineResult Run(Stream source, Action<Chunk> sink, CancellationToken token = default)
     {
         var toHash = newBuffer();
         var toSend = newBuffer();
+        BuffersCreated?.Invoke(toHash, toSend);
+        using var contentHash = HashContent ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         Exception? failure = null;
         long bytes = 0;
@@ -82,7 +103,7 @@ public sealed class ChunkPipeline(BufferPool pool, Func<IBoundedBuffer<Chunk>> n
                 }
             }
             finally { toHash.Complete(); }
-        })) { IsBackground = true, Name = "pipeline-read" };
+        })) { IsBackground = true, Name = ThreadPrefix + "read" };
 
         var hasher = new Thread(() => Stage(() =>
         {
@@ -91,11 +112,12 @@ public sealed class ChunkPipeline(BufferPool pool, Func<IBoundedBuffer<Chunk>> n
                 while (toHash.Take(out var chunk, stop.Token))
                 {
                     chunk.Sha256 = SHA256.HashData(chunk.Data.Span);
+                    contentHash?.AppendData(chunk.Data.Span);
                     if (!Hand(toSend, chunk)) break;
                 }
             }
             finally { toSend.Complete(); }
-        })) { IsBackground = true, Name = "pipeline-hash" };
+        })) { IsBackground = true, Name = ThreadPrefix + "hash" };
 
         var sender = new Thread(() => Stage(() =>
         {
@@ -109,7 +131,7 @@ public sealed class ChunkPipeline(BufferPool pool, Func<IBoundedBuffer<Chunk>> n
                     chunks++;
                 }
             }
-        })) { IsBackground = true, Name = "pipeline-send" };
+        })) { IsBackground = true, Name = ThreadPrefix + "send" };
 
         reader.Start(); hasher.Start(); sender.Start();
         reader.Join(); hasher.Join(); sender.Join();
@@ -121,7 +143,7 @@ public sealed class ChunkPipeline(BufferPool pool, Func<IBoundedBuffer<Chunk>> n
         token.ThrowIfCancellationRequested();
         if (failure is not null and not OperationCanceledException)
             throw new IOException($"transfer pipeline failed: {failure.Message}", failure);
-        return new PipelineResult(bytes, chunks, fileHash.GetHashAndReset());
+        return new PipelineResult(bytes, chunks, fileHash.GetHashAndReset()) { ContentHash = contentHash?.GetHashAndReset() };
     }
 
     private static int ReadFull(Stream source, byte[] buffer)

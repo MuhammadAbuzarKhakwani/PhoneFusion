@@ -1,4 +1,4 @@
-﻿using PhoneFusion.Core.Engine;
+using PhoneFusion.Core.Engine;
 using PhoneFusion.Core.Native;
 
 namespace PhoneFusion.Core.Supervision;
@@ -164,6 +164,26 @@ public sealed class SessionSupervisor : IAsyncDisposable
             },
         };
         child.OutputLine += (p, line) => Log?.Invoke(p.Name, line);
+        lock (_gate) _engines.Add(child);
+        Journal.Watch(child);
+        child.Start();
+        return child;
+    }
+
+    /// <summary>
+    /// Runs one ADB command once, with a pipe to its standard input, and does not restart it: the
+    /// process that carries one file to the phone ("adb exec-in"). It is created like every other child,
+    /// inside the job object, so a file being sent when PhoneFusion dies does not leave an ADB process
+    /// behind. It is listed with the other children while it runs and recorded in the journal.
+    /// </summary>
+    public SupervisedProcess StartOnce(string name, string serial, IReadOnlyList<string> adbArguments, Action<string> onLine)
+    {
+        var child = new SupervisedProcess(name,
+            () => new ProcessSpec(_paths.Adb, ["-s", serial, .. adbArguments]) { Environment = Adb.Environment, StdinPipe = true },
+            _job, ExitHandling.RunOnce);
+        child.OutputLine += (_, line) => onLine(line);
+        // Off the list as soon as it has stopped, whether it finished, failed or was ended on purpose.
+        child.StateChanged += (p, state) => { if (state == SupervisedState.Stopped) lock (_gate) _engines.Remove(p); };
         lock (_gate) _engines.Add(child);
         Journal.Watch(child);
         child.Start();

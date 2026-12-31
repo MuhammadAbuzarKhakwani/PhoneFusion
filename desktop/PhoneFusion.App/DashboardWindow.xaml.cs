@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -61,6 +61,7 @@ public partial class DashboardWindow : Window
         PreviewBanner.Visibility = live.PreviewNotice is null ? Visibility.Collapsed : Visibility.Visible;
         PreviewText.Text = live.PreviewNotice ?? "";
         LaptopCard.Visibility = Visibility.Visible;
+        OsCard.Visibility = Visibility.Visible;
         ShowLaptopSide();
         if (IsVisible) _laptopRefresh.Start();
     }
@@ -70,9 +71,71 @@ public partial class DashboardWindow : Window
         if (sender is System.Windows.Documents.Hyperlink { Tag: string id }) _openConcept?.Invoke(id);
     }
 
+    /// <summary>
+    /// Six tiles, each one figure read this second and a line of context, two of them with a meter.
+    /// They are the way in to the live views: the dashboard stays a monitor, the detail is one click away.
+    /// </summary>
+    private UIElement OsStrip(OsLive live)
+    {
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+        void Tile(string label, string value, string note, string tab, double? fill = null)
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = (Brush)FindResource("Ink2") });
+            stack.Children.Add(new TextBlock { Text = value, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 2), TextTrimming = TextTrimming.CharacterEllipsis });
+            if (fill is { } part)
+            {
+                // A meter: how much of a fixed capacity is in use. The track is the same hue, lighter.
+                var track = new Grid { Height = 6, Margin = new Thickness(0, 2, 0, 5) };
+                track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = (Brush)FindResource("Track") });
+                track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(part, 0, 1), GridUnitType.Star) });
+                track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - Math.Clamp(part, 0, 1), GridUnitType.Star) });
+                Grid.SetColumnSpan(track.Children[0], 2);
+                if (part > 0) track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = (Brush)FindResource("Series1") });
+                stack.Children.Add(track);
+            }
+            stack.Children.Add(new TextBlock { Text = note, FontSize = 12, Foreground = (Brush)FindResource("Ink2"), TextWrapping = TextWrapping.Wrap });
+            var tile = new Border
+            {
+                Child = stack, Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+                BorderBrush = (Brush)FindResource("Grid"), Background = (Brush)FindResource("Page"), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Open the live view",
+            };
+            tile.MouseLeftButtonUp += (_, _) => live.OpenLiveView?.Invoke(tab);
+            grid.Children.Add(tile);
+        }
+
+        var children = live.Children();
+        var journal = live.Journal;
+        Tile("Child processes", $"{children.Count(c => c.ProcessId is not null)} running",
+            journal is null ? "" : $"{journal.Starts} started, {journal.Restarts} restarted, {journal.UnexpectedExits} ended unexpectedly", "processes");
+
+        var threads = Core.Native.ThreadList.Current();
+        var sending = threads.Count(t => t.Name.StartsWith("transfer-", StringComparison.Ordinal));
+        Tile("Threads in PhoneFusion", $"{threads.Count}", sending == 0 ? "none sending files at the moment" : $"{sending} of them sending files", "parallel");
+
+        if (live.Send() is { } engine)
+        {
+            var s = engine.Snapshot();
+            var waiting = s.Items.Count(i => i.State is Transfer.Send.SendState.Queued or Transfer.Send.SendState.Paused);
+            var onLink = s.Items.FirstOrDefault(i => i.Id == s.OnLink)?.Name;
+            var delivered = s.Delivered;
+            Tile($"File queue, {s.PolicyName}", onLink is not null ? "sending" : waiting > 0 ? "waiting" : "idle",
+                (onLink is not null || waiting > 0 ? $"{waiting} waiting behind it; " : "") + (delivered.Count == 0 ? "no file delivered yet in this run" : $"{delivered.Count} delivered, average wait {delivered.Average(i => i.Waiting!.Value):0.00} s"), "scheduling");
+
+            var capacity = s.Open.Count * Transfer.Send.SendEngine.StageCapacity * 2;
+            var depth = s.Open.Sum(o => o.ReadToHash + o.HashToSend);
+            Tile("Bounded buffers, chunks", capacity == 0 ? "empty" : $"{depth} / {capacity}", $"{s.Buffers.ProducerWaits:N0} times a reader was made to wait", "parallel", capacity == 0 ? 0 : depth / (double)capacity);
+            Tile("Buffer pool, blocks in use", $"{s.Pool.InUse} / {s.Pool.Buffers}", $"most at once {s.Pool.Peak}; rented {s.Pool.Rents:N0} times", "parallel", s.Pool.InUse / (double)s.Pool.Buffers);
+            var graph = engine.Locks.Snapshot();
+            Tile("Ranked locks", $"{graph.Locks.Sum(l => l.Acquisitions):N0} taken", $"{graph.Locks.Sum(l => l.Contended):N0} waits, {engine.Locks.OrderRefusals} refused, {engine.Locks.DeadlocksDetected} cycles", "deadlock");
+        }
+        return grid;
+    }
+
     private void ShowLaptopSide()
     {
         if (_live is null) return;
+        OsStripHost.Content = OsStrip(_live);
         var children = _live.Children();
         ChildrenHost.Content = OsViews.ChildrenTable(this, children, withPipes: true);
         JobText.Text = OsViews.JobText(_live.Job());

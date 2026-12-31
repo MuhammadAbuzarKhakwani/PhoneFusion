@@ -1,4 +1,4 @@
-<Window x:Class="PhoneFusion.App.DashboardWindow"
+﻿<Window x:Class="PhoneFusion.App.DashboardWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PhoneFusion dashboard" Width="980" Height="760" MinWidth="720" MinHeight="520"
@@ -88,6 +88,15 @@
                     <TextBlock x:Name="NetNote" Style="{StaticResource Label}"/>
                 </StackPanel></Border>
             </UniformGrid>
+            <!-- The operating-system side of the session at a glance. Each tile opens the live view behind it. -->
+            <Border x:Name="OsCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Title}" Text="Operating system, live: what PhoneFusion is doing on this laptop right now"/>
+                    <ContentControl x:Name="OsStripHost"/>
+                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="Read once a second from the supervisor, from Windows and from the file-sending engine. Click a tile for the live view behind it: scheduling, threads and buffers, deadlock, processes."/>
+                </StackPanel>
+            </Border>
 
             <Grid>
                 <Grid.ColumnDefinitions>

@@ -35,7 +35,9 @@ public sealed record LabRow(IReadOnlyList<int> Labs, string Topic, string InPhon
 /// the concepts window described the file-transfer scheduler, the bounded buffers, the lock manager
 /// and the cache as parts of the running product, when only tests and demonstrations ran them. Here
 /// every entry carries a status, and the tests check two things that keep it honest: every file named
-/// exists, and no entry marked Live points into code the app never calls.
+/// exists, and no entry marked Live points into code the app never calls. Since files can be sent, the
+/// scheduler, the bounded buffers, the pool and the lock manager are in use; the block cache and the
+/// two-way file protocol still are not, and are marked so.
 /// </summary>
 public static class OsCatalogue
 {
@@ -82,7 +84,7 @@ public static class OsCatalogue
             "The hook has a thread of its own that only decides and queues. A second thread takes events from the queue, waiting with a time limit that depends on the state of the gesture, and does the sending. This queue is allowed to grow, because making the producer wait would freeze the pointer. Call sound makes the opposite choice: its playback buffer holds 0.6 s and discards what does not fit, because late sound is worse than missing sound. Each child's pipe also has its own reader thread, and one more thread waits for each child to exit.",
             ["desktop/PhoneFusion.App/ClickWatcher.cs", "desktop/PhoneFusion.App/TouchpadSwipe.cs", "desktop/PhoneFusion.App/CallBridge.cs", "desktop/PhoneFusion.Core/Native/ChildProcess.cs"],
             [7],
-            "Lab 7 created threads and joined them. Lab 10's bounded buffer is the same producer-consumer pattern, but the running app uses the library's blocking queue, not the semaphore and monitor buffers built for this project; those run only in the replay under 'Semaphores and monitors'."),
+            "Lab 7 created threads and joined them. Lab 10's bounded buffer is the same producer-consumer pattern. The swipe queue uses the library's blocking queue; the buffers built by hand for this project carry file data and are on the 'Semaphores, monitors and the bounded buffer' page."),
 
         new("locks", "Race conditions and mutual exclusion", ConceptStatus.Live,
             "Three threads write to the one pipe that leads to the touch injector: the swipe worker, key presses during unlock, and a keep-awake question sent many times a second over Wi-Fi. A command is one line of text, and two writers at once would mix their lines. Separately, on a real phone, two engine processes started in the same instant chose the same session identifier, connected to each other's server and both failed.",
@@ -116,37 +118,45 @@ public static class OsCatalogue
             [5, 6],
             "Labs 5 and 6 worked out schedules for FCFS, SJF, SRTF, priority and Round Robin. Android's scheduler is none of those. What carries over is the vocabulary: priority, pre-emption, time slice, starvation. PhoneFusion observes this scheduler; it does not implement one that runs."),
 
-        new("transfer-scheduler", "CPU scheduling algorithms", ConceptStatus.ReplayOnly,
-            "For a planned feature, sending files to the phone: a 2 GB video dropped just before a one-page document would make the document wait behind it. That is the convoy effect.",
+        new("transfer-scheduler", "CPU scheduling algorithms, on the file queue", ConceptStatus.Live,
+            "Files are sent to the phone over one link that is far slower than the disk. A 2 GB video added just before a one-page document makes the document wait behind it for minutes. That is the convoy effect, and which file goes next is a scheduling decision.",
             "A scheduler chooses which waiting job gets the processor next. Algorithms trade average waiting time against response time, fairness and the number of context switches.",
-            "A scheduler for file transfers is written and tested: a file is the process, its size the burst time, the link the processor, and one chunk one time unit. It is not connected to the running app, which cannot send files yet. What runs on this page is a replay: the scheduler's own policy code, given a table of jobs and a clock that is not real time.",
-            ["desktop/PhoneFusion.Transfer/Scheduling/TransferScheduler.cs", "desktop/PhoneFusion.Transfer/Scheduling/Policies.cs", "desktop/PhoneFusion.Transfer/Scheduling/ReplaySimulator.cs", "desktop/PhoneFusion.Tests/LabWorkloadTests.cs"],
+            "The link is the processor, a file is a process, its size is the burst time and one 256 KiB chunk is one time unit. One thread asks the scheduler which file gets the next chunk under the policy chosen (SRTF unless changed: a small file overtakes a large one at the next chunk boundary). Arrival, first run and finish are recorded for every file, so waiting, turnaround and response time are measured. At most four files are in progress at once: that is admission control, because each costs a process, four threads and seven buffers. The recorded workload is replayed under every policy to say which would have served it best.",
+            ["desktop/PhoneFusion.Transfer/Scheduling/TransferScheduler.cs", "desktop/PhoneFusion.Transfer/Scheduling/Policies.cs", "desktop/PhoneFusion.Transfer/Send/SendEngine.cs", "desktop/PhoneFusion.Transfer/Send/PolicyAdvisor.cs", "desktop/PhoneFusion.Transfer/Scheduling/ReplaySimulator.cs", "desktop/PhoneFusion.App/OsLiveWindow.cs"],
             [5, 6],
-            "A direct match. On the two workloads from Labs 5 and 6 the replay gives the same averages, orders and context-switch counts as the lab programs, and the automated tests check that. One difference was found: for SRTF on workload A the lab's typed table (5.20 / 10.80 / 2.80) does not agree with the chart beside it; the lab program's own output (6.60 / 12.20 / 4.40) does, and so does the replay."),
+            "A direct match: the same seven algorithms, and the same quantities the labs worked out by hand, here measured on real transfers. On the two workloads from Labs 5 and 6 the replay gives the same averages, orders and context-switch counts as the lab programs, and the automated tests check that. One difference was found: for SRTF on workload A the lab's typed table (5.20 / 10.80 / 2.80) does not agree with the chart beside it; the lab program's own output (6.60 / 12.20 / 4.40) does, and so does the replay."),
 
-        new("bounded-buffer", "Semaphores, monitors and readers-writers", ConceptStatus.ReplayOnly,
-            "For the planned file transfer: a disk reads far faster than Wi-Fi sends. With no limit, the reader would load a whole file into memory while the sender falls behind.",
-            "A bounded buffer makes a producer wait when it is full and a consumer wait when it is empty. It can be built from two counting semaphores and a mutex, or as a monitor with condition variables. A readers-writer lock lets many readers in together but a writer only alone.",
-            "The read, hash, send pipeline and two hand-built bounded buffers are written and tested. So is a readers-writer lock around the list of trusted devices. None of this is on the running app's path, because file transfer and pairing are not connected yet. The producer-consumer pairs that do run today are on the 'Threads' page.",
-            ["desktop/PhoneFusion.Transfer/Sync/BoundedBuffers.cs", "desktop/PhoneFusion.Transfer/Pipeline/ChunkPipeline.cs", "desktop/PhoneFusion.Core/Security/TrustStore.cs"],
+        new("bounded-buffer", "Semaphores, monitors and the bounded buffer", ConceptStatus.Live,
+            "A disk reads far faster than Wi-Fi sends. With no limit, the reader of a 2 GB file would load all of it into memory while the link falls behind; and with several files in progress, every one of them would.",
+            "A bounded buffer makes a producer wait when it is full and a consumer wait when it is empty. It can be built from two counting semaphores and a mutex, or as a monitor with condition variables.",
+            "Every file being sent has a pipeline of three stages (read, hash, send), each on its own thread, joined by two bounded buffers of two chunks. While a file is off the link its buffers fill and its reader blocks: back-pressure. Both constructions from the lab are built by hand, and either can be chosen to carry the real data; each counts how often a producer or a consumer had to wait. A readers-writer lock around the list of trusted devices is also written and tested, but pairing is not connected, so that part is not in use.",
+            ["desktop/PhoneFusion.Transfer/Sync/BoundedBuffers.cs", "desktop/PhoneFusion.Transfer/Pipeline/ChunkPipeline.cs", "desktop/PhoneFusion.Transfer/Send/SendEngine.cs"],
             [10],
-            "Lab 10 built the same two constructions and the reader-preference and writer-preference programs. The trust list uses the library's readers-writer lock, not a hand-built one."),
+            "Lab 10 built the same two constructions: producer-consumer with semaphores, and with a monitor. The lab's reader-preference and writer-preference programs have no live counterpart: the readers-writer lock in Core/Security/TrustStore.cs is the library's, and nothing in the running app creates that list yet."),
 
-        new("deadlock", "Deadlock: prevention, detection and recovery", ConceptStatus.ReplayOnly,
-            "For the planned two-way transfers: laptop and phone can each start an operation on the other at the same moment, and each needs two locks. Taken in opposite orders, both wait for ever.",
+        new("deadlock", "Deadlock: prevention, detection and recovery", ConceptStatus.Live,
+            "Sending files shares two things between threads: the table of transfers, and the folder on the phone, where choosing a free name and renaming a finished file must not interleave (found by reading the two commands: a rename landing between the two checks of a name would let two files claim it). Two locks taken in different orders by different threads can leave both waiting for ever.",
             "Deadlock needs four conditions at once: mutual exclusion, hold and wait, no pre-emption and circular wait. Remove one and it cannot happen. Otherwise it can be found as a cycle in the wait-for graph and broken by making one thread give way.",
-            "A lock manager is written and tested. Every lock has a rank and may only be taken in rising rank, which rules out circular wait. With ordering switched off it keeps the wait-for graph, finds the cycle and makes one thread back off. The running app does not use it: its locks are few and each guards one small structure. What the running app does use against waiting for ever is time limits, shown under 'Detecting failure'.",
-            ["desktop/PhoneFusion.Transfer/Sync/LockManager.cs", "desktop/PhoneFusion.Transfer/Demos.cs"],
+            "Both locks come from a lock manager that gives every lock a rank and refuses a request out of rising rank, which rules out circular wait: that is prevention, and it is in force in the transfer path. The manager also keeps the wait-for graph and checks it for a cycle before any thread waits. In the product no cycle can form, so detection and recovery are shown by a demonstration: two real threads, the same manager with ordering switched off, the cycle found on the real graph and one thread made to back off and retry.",
+            ["desktop/PhoneFusion.Transfer/Sync/LockManager.cs", "desktop/PhoneFusion.Transfer/Send/SendEngine.cs", "desktop/PhoneFusion.Transfer/Demos.cs"],
             [7, 9],
-            "Lab 7's deadlock_demo is the first half of the replay. Lab 9's detection and recovery match the wait-for graph and the thread that gives way. Lab 9's Banker's algorithm is not used: it needs every thread's largest possible claim in advance, and this program does not have that."),
+            "Lab 7's deadlock_demo is the provocation. Lab 9's detection and recovery match the wait-for graph and the thread that gives way. Lab 9's Banker's algorithm is not used: it needs every thread's largest possible claim in advance, and this program does not have that."),
 
-        new("memory", "Memory: fixed pools and replacement policies", ConceptStatus.ReplayOnly,
-            "For the planned file transfer: sending a file in 1 MB chunks with a new buffer for each one creates gigabytes of garbage. And a cache of blocks from files on the phone is smaller than the files, so something has to be evicted.",
-            "Blocks of one size cannot leave unusable holes between them, which is also the idea behind paging. When memory is full a replacement policy chooses what to evict: first in first out, least recently used, or Clock.",
-            "A pool of equal buffers that are reused, and a block cache with FIFO, LRU and Clock behind one interface, are written and tested. Neither is on the running app's path. The cache comparison on this page replays an invented access pattern and says so.",
-            ["desktop/PhoneFusion.Transfer/Memory/BufferPool.cs", "desktop/PhoneFusion.Transfer/Memory/BlockCache.cs"],
+        new("memory", "Memory: a fixed pool of equal blocks", ConceptStatus.Live,
+            "Sending a file in 256 KiB chunks with a new buffer for each one creates gigabytes of garbage for a large file, and how much memory is in use at once would depend on how far the reader runs ahead of the link.",
+            "Blocks of one size cannot leave unusable holes between them, which is also the idea behind paging. A fixed number of them bounds memory use; a request when none is free has to wait.",
+            "Chunk memory comes from one pool of 29 buffers of 256 KiB, created once and reused: about 7 MB whatever the size or number of files. The pool is sized so that four files in progress can each fill both of their buffers and still have a chunk in every stage, so the pool is never the reason nothing moves; the bounded buffers are what make a reader wait. Rents, the most in use at once, and waits are counted.",
+            ["desktop/PhoneFusion.Transfer/Memory/BufferPool.cs", "desktop/PhoneFusion.Transfer/Send/SendEngine.cs"],
             [11],
-            "Lab 11 placed requests of different sizes with first fit, best fit and worst fit and watched holes form. The pool avoids that problem by making every block the same size, so the lab's three algorithms are not used. Replacement policies come from the course's theory, not from a lab."),
+            "Lab 11 placed requests of different sizes with first fit, best fit and worst fit and watched holes form. The pool avoids that problem by making every block the same size, so the lab's three algorithms are not used."),
+
+        new("cache", "Memory: page replacement policies", ConceptStatus.ReplayOnly,
+            "For a planned feature, browsing the phone's files from the laptop: a cache of blocks is smaller than the files, so when it is full something has to be evicted.",
+            "When memory is full a replacement policy chooses what to evict: first in first out, least recently used, or Clock. The policy that knows the future (evict what will be used last) is the limit the others are measured against.",
+            "A block cache with FIFO, LRU and Clock behind one interface is written and tested. Nothing in the running app uses it, because the feature it serves does not exist. The comparison on its page replays an invented access pattern and says so.",
+            ["desktop/PhoneFusion.Transfer/Memory/BlockCache.cs"],
+            [],
+            "Replacement policies come from the course's theory, not from a lab."),
     ];
 
     /// <summary>Every lab, including the ones the product has no use for.</summary>
@@ -155,11 +165,11 @@ public static class OsCatalogue
         new([1, 2], "Linux commands and the file system", "Background only. The agent reads kernel state as files under /proc.", ConceptStatus.Live, ["kernel"]),
         new([3], "Jobs and kill, permissions, redirection and pipes", "Pipes to every child process; ending a child by PID; the phone refusing a file by permission.", ConceptStatus.Live, ["pipes", "processes", "kernel"]),
         new([4], "fork, wait, exit status, zombies and orphans", "The supervisor: create, wait, collect the exit code, restart; a job object so no child outlives the app.", ConceptStatus.Live, ["processes"]),
-        new([5, 6], "FCFS, SJF, SRTF, priority, Round Robin, LJF, LRTF", "The phone's real scheduler is observed live. The lab algorithms themselves run only as a replay of the file-transfer scheduler.", ConceptStatus.ReplayOnly, ["transfer-scheduler", "phone-scheduler"]),
-        new([7], "Threads, race conditions, mutex, a deadlock", "Dedicated threads and locks around shared pipes are in use. The deadlock part runs only as a replay.", ConceptStatus.Live, ["threads", "locks", "deadlock"]),
+        new([5, 6], "FCFS, SJF, SRTF, priority, Round Robin, LJF, LRTF", "The queue of files being sent to the phone is scheduled by these algorithms, with waiting, turnaround and response time measured. The phone's own scheduler is observed live.", ConceptStatus.Live, ["transfer-scheduler", "phone-scheduler"]),
+        new([7], "Threads, race conditions, mutex, a deadlock", "Dedicated threads and locks around shared pipes are in use. Lock ordering guards the transfer path; a real deadlock is provoked only as a demonstration.", ConceptStatus.Live, ["threads", "locks", "deadlock"]),
         new([8], "Revision before the mid-term", "Nothing to show.", ConceptStatus.NotUsed, []),
-        new([9], "Banker's algorithm, deadlock detection and recovery", "Detection and recovery exist in the lock manager, which the running app does not use. Banker's algorithm is not used at all.", ConceptStatus.ReplayOnly, ["deadlock"]),
-        new([10], "Semaphores, monitors, readers-writers", "Semaphores of one (the library's) guard engine starts and connection writes. The hand-built bounded buffers, the monitor and the readers-writer lock run only as a replay.", ConceptStatus.Live, ["locks", "bounded-buffer"]),
+        new([9], "Banker's algorithm, deadlock detection and recovery", "The lock manager in the transfer path prevents deadlock by rank order and checks its wait-for graph; detection and recovery are shown by a demonstration. Banker's algorithm is not used at all.", ConceptStatus.Live, ["deadlock"]),
+        new([10], "Semaphores, monitors, readers-writers", "The hand-built semaphore and monitor bounded buffers carry every chunk of a file being sent. Semaphores of one guard engine starts and connection writes. The readers-writer lock is not in use.", ConceptStatus.Live, ["locks", "bounded-buffer"]),
         new([11], "Memory allocation (first, best, worst fit); disk FCFS and SCAN", "Not used. The buffer pool uses one block size so that no fitting is needed. PhoneFusion never orders disk requests.", ConceptStatus.NotUsed, ["memory"]),
         new([12], "Disk C-SCAN, LOOK and C-LOOK", "Not used. Nothing in PhoneFusion schedules a disk.", ConceptStatus.NotUsed, []),
     ];

@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 using PhoneFusion.Core.Concepts;
 using PhoneFusion.Core.Supervision;
@@ -66,7 +66,7 @@ public static class OsViews
     /// <param name="wrapWidth">If set, the last column wraps at this width (for sentences).</param>
     /// <param name="wrapWidths">Or one width per column; 0 leaves that column on one line.</param>
     public static UIElement Table(FrameworkElement root, IReadOnlyList<string> headers, IEnumerable<IReadOnlyList<string>> rows,
-        int highlightRow = -1, int leftColumns = 1, double wrapWidth = 0, IReadOnlyList<double>? wrapWidths = null)
+        int highlightRow = -1, int leftColumns = 1, double wrapWidth = 0, IReadOnlyList<double>? wrapWidths = null, double fontSize = 12.5)
     {
         double WrapAt(int column) => wrapWidths is not null && column < wrapWidths.Count ? wrapWidths[column]
             : column == headers.Count - 1 ? wrapWidth : 0;
@@ -83,7 +83,7 @@ public static class OsViews
                     BorderBrush = Res(root, "Grid"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(c == 0 ? 0 : 14, 5, 4, 5),
                     Child = new C.TextBlock
                     {
-                        Text = c < cells.Count ? cells[c] : "", FontSize = 12.5,
+                        Text = c < cells.Count ? cells[c] : "", FontSize = fontSize,
                         TextAlignment = c < leftColumns ? TextAlignment.Left : TextAlignment.Right,
                         Foreground = header ? Res(root, "Ink2") : Res(root, "Ink"), FontWeight = highlight ? FontWeights.SemiBold : FontWeights.Normal,
                         TextWrapping = wrap > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap,

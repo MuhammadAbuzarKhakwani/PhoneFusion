@@ -1,4 +1,4 @@
-# PhoneFusion development plan
+﻿# PhoneFusion development plan
 
 Built against *PhoneFusion Scope and Feature Specification v1.3* (29 December 2026).
 IDs beginning F, D, OS, E, S and M are the spec's. This plan adds gap IDs (G1 to G25) and six extra proof tests (S10 to S15).
@@ -6,6 +6,21 @@ IDs beginning F, D, OS, E, S and M are the spec's. This plan adds gap IDs (G1 to
 Work is split into four lanes that match the spec's roles: **W** Windows, **A** Android, **P** protocol and networking, **Q** quality and evaluation. With fewer people, one person takes several lanes; section 10 says what that does to scope.
 
 ---
+
+## 0. Where the Operating Systems items stand (31 December 2026)
+
+| Item | State in the running app | Where to see it |
+|---|---|---|
+| OS1 supervisor, job object, pipes | Live. Priority class and affinity can be set on a running child; a kill is timed to the restart | OS live views, Processes |
+| OS2 statistics agent | Live while the dashboard is open | Dashboard |
+| OS3 transfer scheduler | Live since files can be sent to the phone: FCFS, SJF, SRTF (default), RR, priority with ageing, LJF, LRTF on the real queue, with measured response, waiting and turnaround time. One link, so one worker | OS live views, Scheduling |
+| OS4 bounded buffers and pipeline | Live: two hand-built bounded buffers per file in progress (monitor or semaphores, selectable) | OS live views, In parallel |
+| OS5 buffer pool | Live: 29 blocks of 256 KiB (the plan said 1 MiB; 256 KiB gives the scheduler a finer time slice on a slow link) | OS live views, In parallel |
+| OS5 block cache | Not used by the app. Replay only | OS concepts, page replacement |
+| OS7 lock manager | Live for prevention: the transfer path's two locks are ranked and order is enforced. Detection and recovery are shown by a demonstration, because the product cannot be made to deadlock | OS live views, Deadlock |
+| OS6, OS8, the two-way file protocol (Files/), the readers-writer trust list | Not connected | Tests only |
+
+Sending is laptop to phone only, through `adb exec-in`; the credit-based protocol of section 3.5 is not what carries it.
 
 ## 1. What this plan can and cannot guarantee
 

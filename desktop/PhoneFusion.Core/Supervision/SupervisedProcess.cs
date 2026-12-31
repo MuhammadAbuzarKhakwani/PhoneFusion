@@ -11,13 +11,19 @@ public enum ExitHandling
     AlwaysRestart,
     /// <summary>Restart only on a non-zero exit code; exit code 0 means the user closed it.</summary>
     RestartOnFailure,
+    /// <summary>Never restart: a command that runs once and ends (sending one file to the phone).</summary>
+    RunOnce,
 }
 
 /// <summary>
 /// One instance of a child has ended. <paramref name="StoppedByParent"/> is true when PhoneFusion ended it
 /// on purpose (a window closed, the app exiting), so its exit code says nothing about a fault.
 /// </summary>
-public sealed record ProcessExit(int ProcessId, int ExitCode, TimeSpan RanFor, bool StoppedByParent);
+public sealed record ProcessExit(int ProcessId, int ExitCode, TimeSpan RanFor, bool StoppedByParent)
+{
+    /// <summary>True for a run-once child that ended with exit code 0: it did its work, nothing failed.</summary>
+    public bool Completed { get; init; }
+}
 
 /// <summary>
 /// One child process kept alive by the supervisor (OS1): started inside the job object, its output
@@ -65,6 +71,24 @@ public sealed class SupervisedProcess : IAsyncDisposable
     public Action<ReadOnlyMemory<byte>>? BinaryOutput { get; set; }
     public ProcessPriority Priority { get; set; } = ProcessPriority.Normal;
     public ulong? AffinityMask { get; set; }
+
+    /// <summary>
+    /// Sets the Windows priority class of the running instance now, and of every later instance.
+    /// Returns false if Windows refused (the reason is reported on <see cref="OutputLine"/>).
+    /// </summary>
+    public bool SetPriorityNow(ProcessPriority priority)
+    {
+        Priority = priority;
+        try { lock (_gate) _current?.SetPriority(priority); return true; }
+        catch (System.ComponentModel.Win32Exception e) { OutputLine?.Invoke(this, $"[supervisor] priority not changed: {e.Message}"); return false; }
+    }
+
+    /// <summary>Pins the running instance, and every later one, to the cores whose bits are set. The mask must name at least one core this computer has.</summary>
+    public bool SetAffinityNow(ulong mask)
+    {
+        try { lock (_gate) _current?.SetAffinity(mask); AffinityMask = mask; return true; }
+        catch (System.ComponentModel.Win32Exception e) { OutputLine?.Invoke(this, $"[supervisor] affinity not changed: {e.Message}"); return false; }
+    }
 
     public event Action<SupervisedProcess, string>? OutputLine;
     public event Action<SupervisedProcess, SupervisedState>? StateChanged;
@@ -141,6 +165,7 @@ public sealed class SupervisedProcess : IAsyncDisposable
             catch (Exception e)
             {
                 OutputLine?.Invoke(this, $"[supervisor] start failed: {e.Message}");
+                if (_handling == ExitHandling.RunOnce) { SetState(SupervisedState.Stopped); Ended?.Invoke(this, false); return; }
                 if (!await BackoffAsync(TimeSpan.Zero, token).ConfigureAwait(false)) return;
                 continue;
             }
@@ -162,14 +187,17 @@ public sealed class SupervisedProcess : IAsyncDisposable
             }
             child.Dispose();
             LastExitCode = exitCode;
-            Exited?.Invoke(this, new ProcessExit(child.Id, exitCode, ranFor, token.IsCancellationRequested));
+            Exited?.Invoke(this, new ProcessExit(child.Id, exitCode, ranFor, token.IsCancellationRequested)
+            {
+                Completed = _handling == ExitHandling.RunOnce && exitCode == 0,
+            });
             OutputLine?.Invoke(this, $"[supervisor] exited with code {exitCode} after {ranFor.TotalSeconds:0.0} s");
 
             if (token.IsCancellationRequested) break;
-            if (_handling == ExitHandling.RestartOnFailure && exitCode == 0)
+            if (_handling == ExitHandling.RunOnce || (_handling == ExitHandling.RestartOnFailure && exitCode == 0))
             {
                 SetState(SupervisedState.Stopped);
-                Ended?.Invoke(this, true);
+                Ended?.Invoke(this, exitCode == 0);
                 return;
             }
             if (!await BackoffAsync(ranFor, token).ConfigureAwait(false)) return;

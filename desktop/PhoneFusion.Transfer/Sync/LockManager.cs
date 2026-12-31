@@ -23,6 +23,7 @@ public sealed class RankedLock
     public string Name { get; }
     public int Rank { get; }
     internal Thread? Owner;
+    internal long Acquisitions, Contended;
 
     /// <summary>Acquires the lock; dispose the result to release it.</summary>
     public IDisposable Acquire() => Manager.Acquire(this);
@@ -45,6 +46,26 @@ public sealed class RankedLock
 /// </summary>
 public sealed class LockManager
 {
+    private readonly List<RankedLock> _locks = [];
+    private long _orderRefusals, _deadlocks;
+
+    /// <summary>Requests refused because they broke the rank order (prevention at work).</summary>
+    public long OrderRefusals => Interlocked.Read(ref _orderRefusals);
+    /// <summary>Wait-for cycles found (detection at work).</summary>
+    public long DeadlocksDetected => Interlocked.Read(ref _deadlocks);
+
+    /// <summary>
+    /// The resource-allocation graph at this moment: every lock with its holder, and every thread that
+    /// is waiting with the lock it waits for. A cycle through these edges is a deadlock.
+    /// </summary>
+    public LockGraph Snapshot()
+    {
+        lock (_graph)
+            return new LockGraph(
+                _locks.Select(l => new LockNode(l.Name, l.Rank, l.Owner is null ? null : NameOf(l.Owner), l.Acquisitions, l.Contended)).ToList(),
+                _waitingFor.Select(w => new WaitEdge(NameOf(w.Key), w.Value.Name)).ToList());
+    }
+
     private readonly object _graph = new();
     private readonly Dictionary<Thread, RankedLock> _waitingFor = [];
     private readonly Dictionary<Thread, List<RankedLock>> _held = [];
@@ -55,7 +76,12 @@ public sealed class LockManager
     /// <summary>Raised when a wait-for cycle is found, before the victim's exception is thrown.</summary>
     public event Action<IReadOnlyList<string>>? DeadlockDetected;
 
-    public RankedLock Create(string name, int rank) => new(this, name, rank);
+    public RankedLock Create(string name, int rank)
+    {
+        var created = new RankedLock(this, name, rank);
+        lock (_graph) _locks.Add(created);
+        return created;
+    }
 
     internal IDisposable Acquire(RankedLock wanted)
     {
@@ -69,23 +95,29 @@ public sealed class LockManager
             if (EnforceOrder && mine.Count > 0 && mine.Max(l => l.Rank) >= wanted.Rank)
             {
                 var highest = mine.MaxBy(l => l.Rank)!;
+                Interlocked.Increment(ref _orderRefusals);
                 throw new LockOrderException(
                     $"lock order violation: '{wanted.Name}' (rank {wanted.Rank}) requested while holding '{highest.Name}' (rank {highest.Rank}); locks must be taken in increasing rank");
             }
 
+            if (wanted.Owner is not null) wanted.Contended++;
             while (wanted.Owner is not null)
             {
                 _waitingFor[me] = wanted;
                 if (DetectDeadlocks && FindCycle(me) is { } cycle)
                 {
-                    _waitingFor.Remove(me);
-                    DeadlockDetected?.Invoke(cycle);
+                    // Raised while the closing edge is still in the graph, so a listener that takes a
+                    // snapshot sees the whole cycle.
+                    Interlocked.Increment(ref _deadlocks);
+                    try { DeadlockDetected?.Invoke(cycle); }
+                    finally { _waitingFor.Remove(me); }
                     throw new DeadlockException(cycle);
                 }
                 Monitor.Wait(_graph);
             }
             _waitingFor.Remove(me);
             wanted.Owner = me;
+            wanted.Acquisitions++;
             mine.Add(wanted);
         }
         return new Releaser(this, wanted);
@@ -134,6 +166,19 @@ public sealed class LockManager
             if (Interlocked.Exchange(ref _released, 1) == 0) manager.Release(held);
         }
     }
+}
+
+/// <summary>One lock in a <see cref="LockGraph"/>: who holds it now (null if free) and how often it was taken and waited for.</summary>
+public sealed record LockNode(string Name, int Rank, string? Holder, long Acquisitions, long Contended);
+
+/// <summary>A thread waiting for a lock.</summary>
+public sealed record WaitEdge(string Thread, string Lock);
+
+public sealed record LockGraph(IReadOnlyList<LockNode> Locks, IReadOnlyList<WaitEdge> Waits)
+{
+    /// <summary>Every thread that appears in the graph, holders first, in a stable order.</summary>
+    public IReadOnlyList<string> Threads =>
+        Locks.Where(l => l.Holder is not null).Select(l => l.Holder!).Concat(Waits.Select(w => w.Thread)).Distinct().ToList();
 }
 
 /// <summary>

@@ -1,4 +1,4 @@
-using PhoneFusion.Core.Engine;
+﻿using PhoneFusion.Core.Engine;
 using PhoneFusion.Core.Native;
 using PhoneFusion.Core.Supervision;
 using PhoneFusion.Protocol.V1;
@@ -34,6 +34,13 @@ public sealed class OsLive
     public Action? OpenDashboard { get; init; }
     /// <summary>Ends the named child's current process so that the supervisor has to restart it. Returns false if there is none.</summary>
     public Func<string, bool> KillChild { get; init; } = _ => false;
+    /// <summary>The engine that sends files to the phone; null if there is no supervisor to start its children.</summary>
+    public Func<PhoneFusion.Transfer.Send.SendEngine?> Send { get; init; } = () => null;
+    /// <summary>Events waiting between the mouse-hook thread and the swipe worker; null if touchpad swipes are not running.</summary>
+    public Func<int?> SwipeQueueDepth { get; init; } = () => null;
+    /// <summary>Opens the live views on one tab ("scheduling", "parallel", "deadlock", "processes").</summary>
+    public Action<string>? OpenLiveView { get; init; }
+
     /// <summary>
     /// Set only by the layout preview. Shown at the top of both windows so that a screenshot of the
     /// preview can never be mistaken for the product running against a phone.

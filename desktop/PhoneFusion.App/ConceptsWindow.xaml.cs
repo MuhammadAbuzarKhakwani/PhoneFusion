@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -20,9 +20,11 @@ namespace PhoneFusion.App;
 /// <see cref="OsCatalogue"/>; this class only adds the evidence.
 ///
 /// The rule for evidence: a block is headed "Live" only if its figures are read from the running
-/// product at that moment. Code that exists but is not reached by the running app (the file-transfer
-/// scheduler, the hand-built buffers, the lock manager, the cache) is shown as a replay and headed so.
-/// An earlier version of this window presented those as parts of the live product; they are not yet.
+/// product at that moment. Since files can be sent to the phone, the scheduler, the bounded buffers,
+/// the buffer pool and the lock manager carry real data, and their pages show it; the same pages keep
+/// the lab's own tables as a replay, headed so. The block cache is still reached by nothing in the
+/// running app and is shown only as a replay. The moving pictures are in <see cref="OsLiveWindow"/>;
+/// these pages are the written record behind them.
 /// </summary>
 public partial class ConceptsWindow : Window
 {
@@ -101,7 +103,7 @@ public partial class ConceptsWindow : Window
     {
         var text = c.Status == ConceptStatus.Live
             ? "In use now: the running app depends on this."
-            : "Replay only: written and tested, but nothing in the running app calls it yet.";
+            : "Replay only: written and tested, but nothing in the running app calls it.";
         var row = new C.StackPanel { Orientation = C.Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14) };
         row.Children.Add(new System.Windows.Shapes.Ellipse
         {
@@ -156,12 +158,109 @@ public partial class ConceptsWindow : Window
         "liveness" => LivenessEvidence(),
         "kernel" => KernelEvidence(),
         "phone-scheduler" => PhoneSchedulerEvidence(),
-        "transfer-scheduler" => SchedulingReplay(),
-        "bounded-buffer" => BufferReplay(),
-        "deadlock" => DeadlockReplay(),
-        "memory" => MemoryReplay(),
+        "transfer-scheduler" => Both(SchedulingLive(), SchedulingReplay()),
+        "bounded-buffer" => Both(BufferLive(), BufferReplay()),
+        "deadlock" => Both(DeadlockLive(), DeadlockReplay()),
+        "memory" => Both(PoolLive(), PoolDemonstration()),
+        "cache" => CacheReplay(),
         _ => Note("No evidence has been written for this entry."),
     };
+
+    private static UIElement Both(UIElement first, UIElement second)
+    {
+        var panel = new C.StackPanel();
+        panel.Children.Add(first);
+        panel.Children.Add(second);
+        return panel;
+    }
+
+    /// <summary>A button that opens one of the live views, where the same thing is drawn as it happens.</summary>
+    private UIElement LiveViewLink(string tab, string text) =>
+        _live.OpenLiveView is { } open ? Action(text, (_, _) => open(tab)) : new C.StackPanel();
+
+    private static string Sec(double? s) => s is null ? "–" : $"{s:0.00} s";
+
+    // ---------- file sending: the live halves of four pages ----------
+
+    private UIElement SchedulingLive()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "files sent to the phone in this run, measured"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            if (_live.Send() is not { } engine) return Note("Files cannot be sent in this run (no supervisor).");
+            var s = engine.Snapshot();
+            if (s.Items.Count == 0) return Note($"No file has been sent yet in this run. Policy in use: {s.PolicyName}. Open the live view and add two or three files.");
+            var panel = new C.StackPanel();
+            panel.Children.Add(Table(["File", "Size", "State", "Response", "Waiting", "Turnaround", "Pre-empted", "Check"],
+                s.Items.Select(i => (IReadOnlyList<string>)[i.Name, Figures.Bytes(i.Size), i.State.ToString(), Sec(i.Response), Sec(i.WaitingAt(s.Now)), Sec(i.Turnaround), $"{i.Preemptions}", i.HashMatched switch { true => "SHA-256 matches", false => "differs", _ => "–" }])));
+            var d = s.Delivered;
+            if (d.Count > 0) panel.Children.Add(Line($"Policy {s.PolicyName}. Over {d.Count} delivered: average waiting {Sec(d.Average(i => i.Waiting!.Value))}, average turnaround {Sec(d.Average(i => i.Turnaround!.Value))}, context switches {s.ContextSwitches}, pre-emptions {s.Preemptions}."));
+            return panel;
+        }));
+        holder.Children.Add(LiveViewLink("scheduling", "Open the live Gantt chart and the policy comparison"));
+        return holder;
+    }
+
+    private UIElement BufferLive()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "the stage buffers of every file sent in this run"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            if (_live.Send() is not { } engine) return Note("Files cannot be sent in this run (no supervisor).");
+            var s = engine.Snapshot(); var b = s.Buffers;
+            if (b.Puts == 0) return Note("No file has been sent yet in this run, so no buffer has been created.");
+            return Table(["Bounded buffers (two chunks each, two per file)", ""],
+            [
+                ["Built from", s.SemaphoreBuffers ? "two semaphores and a mutex" : "a monitor (mutex and condition variable)"],
+                ["Chunks put in / taken out", $"{b.Puts:N0} / {b.Takes:N0}"],
+                ["Times a producer found a buffer full and blocked", $"{b.ProducerWaits:N0}"],
+                ["Times a consumer found a buffer empty and blocked", $"{b.ConsumerWaits:N0}"],
+                ["Files in progress now, chunks waiting in their buffers", $"{s.Open.Count}, {s.Open.Sum(o => o.ReadToHash + o.HashToSend)}"],
+            ], leftColumns: 1);
+        }));
+        holder.Children.Add(LiveViewLink("parallel", "Watch the buffers fill and the reader block"));
+        return holder;
+    }
+
+    private UIElement DeadlockLive()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "the transfer path's two ranked locks"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            if (_live.Send() is not { } engine) return Note("Files cannot be sent in this run (no supervisor).");
+            var graph = engine.Locks.Snapshot();
+            var panel = new C.StackPanel();
+            panel.Children.Add(Table(["Lock", "Rank", "Times taken", "Times a thread had to wait"],
+                graph.Locks.Select(l => (IReadOnlyList<string>)[l.Name, $"{l.Rank}", $"{l.Acquisitions:N0}", $"{l.Contended:N0}"])));
+            panel.Children.Add(Line($"Requests refused for breaking rank order: {engine.Locks.OrderRefusals}. Cycles found in the wait-for graph: {engine.Locks.DeadlocksDetected}. Both are expected to stay at 0: the order rule makes a cycle impossible."));
+            return panel;
+        }));
+        holder.Children.Add(LiveViewLink("deadlock", "Open the wait-for graph and provoke a deadlock"));
+        return holder;
+    }
+
+    private UIElement PoolLive()
+    {
+        var holder = new C.StackPanel();
+        holder.Children.Add(Kind(EvidenceKind.Live, "the pool that every chunk sent in this run came from"));
+        holder.Children.Add(Refreshing(() =>
+        {
+            if (_live.Send() is not { } engine) return Note("Files cannot be sent in this run (no supervisor).");
+            var pool = engine.Snapshot().Pool;
+            return Table(["Buffer pool", ""],
+            [
+                ["Blocks, created once", $"{pool.Buffers} × {Figures.Bytes(pool.BufferBytes)} = {Figures.Bytes((long)pool.Buffers * pool.BufferBytes)}"],
+                ["Rented and returned", $"{pool.Rents:N0} times ({Figures.Bytes(pool.Rents * pool.BufferBytes)} carried)"],
+                ["In use now / most at once", $"{pool.InUse} / {pool.Peak}"],
+                ["Rents that had to wait for a free block", $"{pool.Waits:N0}"],
+            ], leftColumns: 1);
+        }));
+        holder.Children.Add(LiveViewLink("parallel", "See the pool's blocks in use while a file is sent"));
+        return holder;
+    }
 
     /// <summary>A part of a page that is rebuilt every second while the page is open.</summary>
     private C.ContentControl Refreshing(Func<UIElement> build)
@@ -189,9 +288,10 @@ public partial class ConceptsWindow : Window
         var replay = OsCatalogue.All.Count(c => c.Status == ConceptStatus.ReplayOnly);
         Body.Children.Add(Section("How to read the status",
             $"In use now ({live} concepts): the running app depends on it, and its page shows figures read from this run.\n" +
-            $"Replay only ({replay} concepts): the code is written and tested, but belongs to features that are not connected yet (sending files, pairing). Its page runs that code on prepared input and says so above every table.\n" +
+            $"Replay only ({replay} {(replay == 1 ? "concept" : "concepts")}): the code is written and tested, but belongs to a feature that does not exist yet. Its page runs that code on prepared input and says so above every table.\n" +
             "Not used: a course topic PhoneFusion has no use for. It is listed so that nobody has to wonder."));
 
+        Body.Children.Add(LiveViewLink("scheduling", "Open the live views: scheduling, threads and buffers, deadlock, processes"));
         Body.Children.Add(new C.TextBlock { Text = "Lab by lab", FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 6) });
         Body.Children.Add(Table(["Lab", "Topic", "Status", "In PhoneFusion"],
             OsCatalogue.Labs.Select(r => (IReadOnlyList<string>)
@@ -231,10 +331,7 @@ public partial class ConceptsWindow : Window
             }
             return panel;
         }));
-        holder.Children.Add(Action("End the mirroring engine now (the supervisor should bring it back)", (_, _) =>
-        {
-            if (!_live.KillChild("mirror")) System.Windows.MessageBox.Show(this, "Open the phone window first, then try again.", "PhoneFusion");
-        }));
+        holder.Children.Add(LiveViewLink("processes", "End a child and time the recovery; change a priority class"));
         holder.Children.Add(Note("Each child was created by PhoneFusion, so its parent PID is PhoneFusion's PID. End a child and its PID changes, its restart count rises and its exit code appears, " +
                                  "with the event listed above. The job's count is larger than this table because it includes every short ADB command, the helpers the engine starts itself and the console hosts Windows adds; " +
                                  "they are in the job too, which is why closing PhoneFusion leaves none of them behind."));
@@ -536,7 +633,7 @@ public partial class ConceptsWindow : Window
 
         var output = new C.StackPanel();
         var root = new C.StackPanel();
-        root.Children.Add(Kind(EvidenceKind.Replay, "the scheduler's policy code on a table of jobs and a clock that is not real time"));
+        root.Children.Add(Kind(EvidenceKind.Replay, "the same scheduler on the lab's process tables, with a clock that is not real time"));
         root.Children.Add(pickers);
         root.Children.Add(output);
 
@@ -574,7 +671,7 @@ public partial class ConceptsWindow : Window
                 ]), highlightRow: algorithmBox.SelectedIndex));
             output.Children.Add(Note(
                 "TAT = CT − AT.  WT = TAT − BT.  RT = first start − AT.  Priority 1 is the most urgent, as in the lab. " +
-                "No file is being sent: PhoneFusion cannot send files yet. The figures for the two lab workloads are the ones the automated tests compare with the lab results."));
+                "This part is the lab's tables on a clock that is not real time; the files really sent are above. The figures for the two lab workloads are the ones the automated tests compare with the lab results."));
         }
 
         workloadBox.SelectionChanged += (_, _) => Render();
@@ -664,7 +761,7 @@ public partial class ConceptsWindow : Window
         }));
         holder.Children.Add(result);
         holder.Children.Add(Note("All 150 chunks arrive, yet memory in use never passes the size of the pool, because the reader was made to wait. Both constructions behave the same. " +
-                                 "No file and no phone are involved. The readers-writer lock around the trust list has no run to show: nothing in the running app creates that list yet; its tests are in SecurityTests.cs."));
+                                 "This run uses zeros held in memory; the buffers carrying real files are above. The readers-writer lock around the trust list has no run to show: nothing in the running app creates that list yet; its tests are in SecurityTests.cs."));
         return holder;
     }
 
@@ -673,7 +770,7 @@ public partial class ConceptsWindow : Window
     private UIElement DeadlockReplay()
     {
         var holder = new C.StackPanel();
-        holder.Children.Add(Kind(EvidenceKind.Replay, "two threads made for this run, taking two locks from the lock manager in opposite orders"));
+        holder.Children.Add(Kind(EvidenceKind.Demonstration, "two threads made for this run, taking two locks from a lock manager in opposite orders"));
         var output = new C.TextBlock { FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         holder.Children.Add(Action("Run: two threads, two locks, opposite order", async (sender, _) =>
         {
@@ -685,13 +782,13 @@ public partial class ConceptsWindow : Window
         }));
         holder.Children.Add(output);
         holder.Children.Add(Note("First run: the circular wait really forms; the lock manager finds the cycle in its wait-for graph and one thread gives way, so the other finishes. " +
-                                 "Second run: the fixed order refuses the out-of-order request, so a circular wait cannot form. The lock names in the output are the ones planned for file transfer; no such locks exist in the running app."));
+                                 "Second run: the fixed order refuses the out-of-order request, so a circular wait cannot form. The live view draws the same run as a graph. The transfer path itself never takes its locks out of order, so it cannot be made to do this."));
         return holder;
     }
 
     // ---------- memory: replay ----------
 
-    private UIElement MemoryReplay()
+    private UIElement CacheReplay()
     {
         var holder = new C.StackPanel();
         holder.Children.Add(Kind(EvidenceKind.Replay, "an invented access pattern through the cache's replacement code"));
@@ -699,9 +796,15 @@ public partial class ConceptsWindow : Window
         holder.Children.Add(new C.TextBlock { Text = "Hit ratio by cache size (blocks)", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Ink2, Margin = new Thickness(0, 0, 0, 2) });
         holder.Children.Add(Table(["Replacement policy", .. sizes.Select(s => s.ToString())],
             rows.Select(r => (IReadOnlyList<string>)[r.Policy, .. r.HitRatios.Select(h => $"{h:P1}")])));
-        holder.Children.Add(Note("The pattern is made up: a few popular blocks, many rare ones, and a sequential scan now and then. No real access pattern has been recorded, because the feature that would produce one does not exist yet. " +
+        holder.Children.Add(Note("The pattern is made up: a few popular blocks, many rare ones, and a sequential scan now and then. No real access pattern has been recorded, because the feature that would produce one does not exist. " +
                                  "'Optimal' needs to know the future and is shown only as the limit."));
 
+        return holder;
+    }
+
+    private UIElement PoolDemonstration()
+    {
+        var holder = new C.StackPanel();
         holder.Children.Add(Kind(EvidenceKind.Demonstration, "the buffer pool against allocating afresh, measured on this laptop now"));
         var pool = new C.ContentControl();
         holder.Children.Add(Action("Run: 2,000 chunks of 1 MB, a new buffer each time against a pool of 8", async (sender, _) =>
@@ -730,7 +833,7 @@ public partial class ConceptsWindow : Window
             button.IsEnabled = true;
         }));
         holder.Children.Add(pool);
-        holder.Children.Add(Note("The phone's own memory (in use, cached, free, swapped) is live on the dashboard; it is read from the phone's kernel and is not managed by PhoneFusion."));
+        holder.Children.Add(Note("The same pool class, compared with allocating a new buffer for every chunk. The phone's own memory (in use, cached, free, swapped) is live on the dashboard; it is read from the phone's kernel and is not managed by PhoneFusion."));
         return holder;
     }
 

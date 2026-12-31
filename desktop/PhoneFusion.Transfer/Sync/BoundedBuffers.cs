@@ -21,6 +21,33 @@ public interface IBoundedBuffer<T>
 }
 
 /// <summary>
+/// What a bounded buffer has done and is doing, for the live views. Several buffers may share one
+/// set of counters. A "wait" is counted once for each Put that found the buffer full, or Take that
+/// found it empty, and so had to block: producer waits are back-pressure at work.
+/// </summary>
+public sealed class BufferCounters
+{
+    private long _puts, _takes, _producerWaits, _consumerWaits;
+    private int _producersWaiting, _consumersWaiting;
+
+    public long Puts => Interlocked.Read(ref _puts);
+    public long Takes => Interlocked.Read(ref _takes);
+    public long ProducerWaits => Interlocked.Read(ref _producerWaits);
+    public long ConsumerWaits => Interlocked.Read(ref _consumerWaits);
+    /// <summary>Producer threads blocked on a full buffer at this moment.</summary>
+    public int ProducersWaiting => Volatile.Read(ref _producersWaiting);
+    /// <summary>Consumer threads blocked on an empty buffer at this moment.</summary>
+    public int ConsumersWaiting => Volatile.Read(ref _consumersWaiting);
+
+    internal void Put() => Interlocked.Increment(ref _puts);
+    internal void Taken() => Interlocked.Increment(ref _takes);
+    internal void ProducerBlocks() { Interlocked.Increment(ref _producerWaits); Interlocked.Increment(ref _producersWaiting); }
+    internal void ProducerResumes() => Interlocked.Decrement(ref _producersWaiting);
+    internal void ConsumerBlocks() { Interlocked.Increment(ref _consumerWaits); Interlocked.Increment(ref _consumersWaiting); }
+    internal void ConsumerResumes() => Interlocked.Decrement(ref _consumersWaiting);
+}
+
+/// <summary>
 /// Bounded buffer built from one mutex and a condition variable (a monitor).
 /// Waiters re-check their condition in a loop after every wake-up, as a monitor requires.
 /// Deliberately does not use any library queue-with-blocking type.
@@ -32,10 +59,13 @@ public sealed class MonitorBoundedBuffer<T> : IBoundedBuffer<T>
     private int _head, _count;
     private bool _completed;
 
-    public MonitorBoundedBuffer(int capacity)
+    private readonly BufferCounters[] _counters;
+
+    public MonitorBoundedBuffer(int capacity, params BufferCounters[] counters)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         _ring = new T[capacity];
+        _counters = counters;
     }
 
     public int Capacity => _ring.Length;
@@ -46,16 +76,25 @@ public sealed class MonitorBoundedBuffer<T> : IBoundedBuffer<T>
         using var wake = token.Register(PulseAll);
         lock (_lock)
         {
-            while (_count == _ring.Length && !_completed)
+            if (_count == _ring.Length && !_completed)
             {
-                token.ThrowIfCancellationRequested();
-                Monitor.Wait(_lock);
+                foreach (var c in _counters) c.ProducerBlocks();
+                try
+                {
+                    while (_count == _ring.Length && !_completed)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Monitor.Wait(_lock);
+                    }
+                }
+                finally { foreach (var c in _counters) c.ProducerResumes(); }
             }
             token.ThrowIfCancellationRequested();
             if (_completed) return false;
 
             _ring[(_head + _count) % _ring.Length] = item;
             _count++;
+            foreach (var c in _counters) c.Put();
             Monitor.PulseAll(_lock); // a consumer may be waiting for "not empty"
             return true;
         }
@@ -66,13 +105,22 @@ public sealed class MonitorBoundedBuffer<T> : IBoundedBuffer<T>
         using var wake = token.Register(PulseAll);
         lock (_lock)
         {
-            while (_count == 0 && !_completed)
+            if (_count == 0 && !_completed)
             {
-                token.ThrowIfCancellationRequested();
-                Monitor.Wait(_lock);
+                foreach (var c in _counters) c.ConsumerBlocks();
+                try
+                {
+                    while (_count == 0 && !_completed)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Monitor.Wait(_lock);
+                    }
+                }
+                finally { foreach (var c in _counters) c.ConsumerResumes(); }
             }
             if (_count == 0) { item = default!; return false; } // completed and drained
             token.ThrowIfCancellationRequested();
+            foreach (var c in _counters) c.Taken();
 
             item = _ring[_head];
             _ring[_head] = default!;
@@ -107,10 +155,13 @@ public sealed class SemaphoreBoundedBuffer<T> : IBoundedBuffer<T>
     private readonly SemaphoreSlim _slots, _items;
     private readonly CancellationTokenSource _completed = new();
 
-    public SemaphoreBoundedBuffer(int capacity)
+    private readonly BufferCounters[] _counters;
+
+    public SemaphoreBoundedBuffer(int capacity, params BufferCounters[] counters)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         Capacity = capacity;
+        _counters = counters;
         _slots = new SemaphoreSlim(capacity, capacity);
         _items = new SemaphoreSlim(0, capacity);
     }
@@ -122,14 +173,20 @@ public sealed class SemaphoreBoundedBuffer<T> : IBoundedBuffer<T>
     {
         if (_completed.IsCancellationRequested) return false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _completed.Token);
-        try { _slots.Wait(linked.Token); }                       // P(slots)
-        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
+        if (!_slots.Wait(0))                                     // P(slots); blocks only when the buffer is full
+        {
+            foreach (var c in _counters) c.ProducerBlocks();
+            try { _slots.Wait(linked.Token); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return false; }
+            finally { foreach (var c in _counters) c.ProducerResumes(); }
+        }
 
         lock (_mutex)
         {
             if (_completed.IsCancellationRequested) { _slots.Release(); return false; }
             _queue.Enqueue(item);
         }
+        foreach (var c in _counters) c.Put();
         _items.Release();                                        // V(items)
         return true;
     }
@@ -144,10 +201,13 @@ public sealed class SemaphoreBoundedBuffer<T> : IBoundedBuffer<T>
             if (!acquired)
             {
                 if (_completed.IsCancellationRequested) { item = default!; return false; }
+                foreach (var c in _counters) c.ConsumerBlocks();
                 try { _items.Wait(linked.Token); acquired = true; }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { continue; }
+                finally { foreach (var c in _counters) c.ConsumerResumes(); }
             }
             lock (_mutex) item = _queue.Dequeue();
+            foreach (var c in _counters) c.Taken();
             _slots.Release();                                    // V(slots)
             return true;
         }

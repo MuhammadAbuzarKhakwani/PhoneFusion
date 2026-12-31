@@ -107,6 +107,9 @@ public sealed class TouchpadSwipe : IDisposable
     /// </summary>
     public double Sensitivity { get; set; } = 1.0;
 
+    /// <summary>Events the hook thread has queued and the worker has not taken yet. Read-only, for the live view.</summary>
+    public int QueueDepth => _queue.Count;
+
     /// <summary>Gestures completed, for the log.</summary>
     public int Gestures { get; private set; }
 

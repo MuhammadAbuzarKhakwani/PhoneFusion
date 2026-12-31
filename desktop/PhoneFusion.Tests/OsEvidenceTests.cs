@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using PhoneFusion.Core.Concepts;
@@ -51,32 +51,61 @@ public class OsCatalogueTests
         }
     }
 
+    // The parts of the transfer library the running app reaches now that files can be sent: the send
+    // engine and what it calls. The block cache and the two-way file protocol (Files/) are reached by
+    // tests only.
+    private static readonly string[] ReachedByTheApp =
+    [
+        "PhoneFusion.Transfer/Send/", "PhoneFusion.Transfer/Scheduling/", "PhoneFusion.Transfer/Pipeline/", "PhoneFusion.Transfer/Memory/BufferPool.cs",
+        "PhoneFusion.Transfer/Sync/BoundedBuffers.cs", "PhoneFusion.Transfer/Sync/LockManager.cs", "PhoneFusion.Transfer/Demos.cs",
+    ];
+
     [Fact]
-    public void A_concept_marked_live_does_not_point_into_the_transfer_library()
+    public void A_concept_marked_live_names_only_code_the_running_app_reaches()
     {
-        // Nothing in the running app calls PhoneFusion.Transfer (see the next test), so a live concept
-        // that listed one of its files would be claiming more than is true.
         foreach (var c in OsCatalogue.All.Where(c => c.Status == ConceptStatus.Live))
-            Assert.DoesNotContain(c.Files, f => f.Contains("PhoneFusion.Transfer/"));
+            foreach (var file in c.Files.Where(f => f.Contains("PhoneFusion.Transfer/")))
+                Assert.True(ReachedByTheApp.Any(file.Contains), $"{c.Id} is marked live but names {file}, which the app does not use");
         foreach (var c in OsCatalogue.All.Where(c => c.Status == ConceptStatus.ReplayOnly))
-            Assert.StartsWith("For ", c.Problem); // a replay's problem belongs to a planned feature and must say so
+            Assert.StartsWith("For a planned", c.Problem); // a replay's problem belongs to a feature that does not exist, and must say so
     }
 
     [Fact]
-    public void Only_the_concepts_window_uses_the_transfer_library()
+    public void The_send_engine_really_uses_the_scheduler_the_buffers_the_pool_and_the_lock_manager()
     {
-        // If this fails, file transfer has been connected to the app: move the matching concepts from
-        // ReplayOnly to Live and give their pages live evidence, then update this list.
+        // The catalogue calls these live because of this one file. If it stopped using one of them, the
+        // matching concept would have to go back to "replay only".
+        var engine = File.ReadAllText(Path.Combine(RepoRoot(), "desktop", "PhoneFusion.Transfer", "Send", "SendEngine.cs"));
+        foreach (var used in new[] { "new TransferScheduler(", "_scheduler.TryDispatch(", "new ChunkPipeline(_pool", "new MonitorBoundedBuffer<Chunk>(", "new SemaphoreBoundedBuffer<Chunk>(", "BufferPool _pool = new(", "Locks.Create(" })
+            Assert.Contains(used, engine);
+        // And the app really creates the engine and gives it a way to the phone.
+        var app = File.ReadAllText(Path.Combine(RepoRoot(), "desktop", "PhoneFusion.App", "App.xaml.cs"));
+        Assert.Contains("new PhoneFusion.Transfer.Send.SendEngine(", app);
+        Assert.Contains("new AdbFileSink(", app);
+    }
+
+    [Fact]
+    public void What_the_app_still_does_not_use_is_not_called_from_it()
+    {
+        // The block cache and the two-way file protocol: if the app starts using one, its concept can be
+        // marked live and this list shortened.
         var root = RepoRoot();
-        string[] folders = ["desktop/PhoneFusion.App", "desktop/PhoneFusion.Core", "desktop/PhoneFusion.Protocol"];
-        var users = folders
+        string[] folders = ["desktop/PhoneFusion.App", "desktop/PhoneFusion.Core", "desktop/PhoneFusion.Protocol", "desktop/PhoneFusion.Transfer/Send"];
+        var sources = folders
             .SelectMany(f => Directory.EnumerateFiles(Path.Combine(root, f), "*.cs", SearchOption.AllDirectories))
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
-            .Where(f => File.ReadAllText(f).Contains("PhoneFusion.Transfer"))
-            .Select(Path.GetFileName)
-            .Where(name => name != "OsCatalogue.cs") // names the library's files in text only
-            .ToList();
-        Assert.Equal(["ConceptsWindow.xaml.cs"], users);
+            .Where(f => Path.GetFileName(f) is not ("OsCatalogue.cs" or "ConceptsWindow.xaml.cs")) // the catalogue names them in text; the concepts window runs the cache replay
+            .Select(File.ReadAllText).ToList();
+        foreach (var unused in new[] { "BlockCache", "CacheSimulator", "FileSender", "FileReceiver", "FileChannel", "new TrustStore(" })
+            Assert.DoesNotContain(sources, text => text.Contains(unused));
+        Assert.Equal(ConceptStatus.ReplayOnly, OsCatalogue.Find("cache").Status);
+    }
+
+    [Fact]
+    public void The_concepts_that_file_sending_made_live_are_marked_live()
+    {
+        foreach (var id in new[] { "transfer-scheduler", "bounded-buffer", "deadlock", "memory" })
+            Assert.Equal(ConceptStatus.Live, OsCatalogue.Find(id).Status);
     }
 
     [Fact]
@@ -365,5 +394,58 @@ public class OsCounterTests
         Assert.InRange(laptop.HeartbeatsSent, laptop.HeartbeatsAnswered, laptop.HeartbeatsAnswered + 1);
         Assert.True(laptop.FramesReceived >= laptop.HeartbeatsAnswered * 2); // the peer's own heartbeats, and its answers to ours
         Assert.InRange(laptop.Silence, TimeSpan.Zero, interval * 3);
+    }
+}
+
+public class OsReportTests
+{
+    private static OsReportData Data(params (string Id, string[] Lines)[] evidence) =>
+        new(new DateTimeOffset(2026, 12, 31, 14, 5, 9, TimeSpan.Zero), evidence.ToDictionary(e => e.Id, e => (IReadOnlyList<string>)e.Lines));
+
+    [Fact]
+    public void The_report_covers_every_concept_every_lab_and_what_is_not_used()
+    {
+        var html = OsReport.Build(Data());
+        Assert.StartsWith("<!DOCTYPE html>", html);
+        foreach (var c in OsCatalogue.All)
+        {
+            Assert.Contains(System.Net.WebUtility.HtmlEncode(c.Title), html);
+            Assert.Contains(System.Net.WebUtility.HtmlEncode(c.Files[0]), html);
+        }
+        foreach (var row in OsCatalogue.Labs) Assert.Contains(System.Net.WebUtility.HtmlEncode(row.Topic), html);
+        Assert.Contains("Not used, or not yet reached by the running app", html);
+        Assert.Contains("Banker", html);
+        Assert.Contains("Phone Link", html);            // opens with the problem
+        Assert.DoesNotContain("impossible", html);      // and does not overstate it
+    }
+
+    [Fact]
+    public void Evidence_is_printed_with_its_time_and_absent_evidence_is_said_to_be_absent()
+    {
+        var html = OsReport.Build(Data(("transfer-scheduler", ["File 1 (2.00 MB): Done; waiting 0.42 s."])));
+        Assert.Contains("Live, read from the running app at 14:05:09", html);
+        Assert.Contains("File 1 (2.00 MB): Done; waiting 0.42 s.", html);
+        Assert.Contains("No figures were read for this report", html);   // the live concepts given no lines
+        Assert.Contains("Replay only: the app's concept page runs this code on prepared input", html); // the cache
+    }
+
+    [Fact]
+    public void Nothing_that_looks_like_a_network_address_reaches_the_report()
+    {
+        var html = OsReport.Build(Data(("processes", ["child of 192.168.1.23:5555 and 10.0.0.7 <b>bold</b>"])));
+        Assert.DoesNotContain("192.168", html);
+        Assert.DoesNotContain("10.0.0.7", html);
+        Assert.Contains("[address removed]", html);
+        Assert.Contains("&lt;b&gt;bold&lt;/b&gt;", html); // text is escaped, never treated as markup
+        Assert.Equal("v1.2 took 3.5 s", OsReport.Scrub("v1.2 took 3.5 s")); // ordinary figures are left alone
+    }
+
+    [Fact]
+    public void The_tour_names_only_views_that_exist_and_opens_with_the_problem()
+    {
+        Assert.All(OsTour.Steps, step => Assert.Contains(step.Tab, new[] { "scheduling", "parallel", "deadlock", "processes" }));
+        Assert.Contains("no built-in equivalent", OsTour.Problem);
+        Assert.Contains("scrcpy", OsTour.Problem);
+        Assert.All(OsTour.Steps, step => { Assert.NotEmpty(step.Say); Assert.NotEmpty(step.Do); });
     }
 }
