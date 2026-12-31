@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PhoneFusion slide guide</title>
-<meta name="claude:search" content="A study guide for the PhoneFusion presentation. It goes through all 26 slides one by one in very easy English: what to say, what the slide means, what to point at, the hard words explained, and short answers to likely questions. A long page of cards with a list of slides at the top.">
+<meta name="claude:search" content="A study guide for the PhoneFusion presentation. It goes through all 26 slides one by one in very easy English: what to say, what the slide means, what to point at, the hard words explained, and short answers to likely questions. It then explains the app's OS monitor box by box. A long page of cards with a list at the top.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap" rel="stylesheet">
 <style>
@@ -95,6 +95,15 @@ footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--lin
   <nav aria-label="List of slides"><h3>All slides</h3><ol id="toc"></ol></nav>
 
   <div id="slides" style="display:flex;flex-direction:column;gap:22px"></div>
+
+  <div class="part" id="os-monitor">The OS monitor, explained box by box</div>
+  <section class="how" aria-label="About the OS monitor">
+    <h3>What the OS monitor is</h3>
+    <p>It is the dark screen inside the app. Open the app, click <b>OS monitor</b> on the left. It shows the whole system working, live. Every box has a small label in capital letters. That label is the operating system idea the box shows.</p>
+    <p>There are <b>5 tabs</b> at the top: Live dashboard, Scheduling, In parallel, Deadlock, Processes. The <b>Full view</b> button hides the menus so it fills the screen. Press Esc to go back.</p>
+    <p class="lead">Rule for every box: the numbers are real and change by themselves. When nothing is happening, the box says <b>idle</b>. When the phone refuses to give a number, it says <b>not readable here</b>. It never shows a fake number.</p>
+  </section>
+  <div id="monitor" style="display:flex;flex-direction:column;gap:22px"></div>
 
   <footer>
     <p>Every number in this guide was measured on one phone and one laptop. If someone asks about another phone or computer, the honest answer is: not tested yet.</p>
@@ -319,6 +328,150 @@ SLIDES.forEach(s => {
   card.append(qa);
 
   out.append(card);
+});
+
+// The OS monitor: one entry per box or tab. where = position on screen, tag = the label on the box.
+const MONITOR = [
+ { id:"mon-top", title:"The top bar", tag:"Status", where:"Along the top of the dashboard",
+   say:"This line tells me, in one look, if everything is healthy.",
+   see:["The phone's name and Android version.","How it is connected: USB or Wi-Fi.","A green dot and the word OK when all is well."],
+   nums:[["LINK","USB or Wi-Fi. How the phone is connected right now."],["ROUND TRIP, touch","Time for a tiny message to go to the phone and come back. Small is good. Under 10 ms is very good."],["ROUND TRIP, control","The same, for the phone app's connection."],["MIRROR fps","Pictures per second arriving from the phone. 0 means the phone screen is not changing."],["TRANSFER POLICY","The scheduling rule now used for files, for example SRTF."],["UPTIME","How long the app has been running."],["PHONE SCREEN","Awake or asleep, locked or unlocked."],["OK and children running","Overall health, and how many child processes are alive."]],
+   idea:"A summary. No single OS idea; it is the health of the whole system.",
+   ask:[["What does the round trip tell you?","How fast the laptop and phone can talk. If it becomes large, the connection is weak."]] },
+
+ { id:"mon-cpu", title:"Phone processor", tag:"KERNEL INTERFACE", where:"Left side, top box",
+   say:"This is how busy the phone's processor is, read from the phone's own kernel.",
+   see:["One big percent number: how busy the processor is.","A small chart of the last 2 minutes.","One line for each core: cpu0 to cpu7."],
+   nums:[["The big %","How much of the processor is in use, all cores together."],["cpu0 … cpu7","Each core by itself, with its percent."],["GHz","The speed of that core right now. Phones slow cores down to save battery."],["/proc/stat","The kernel file this box reads."]],
+   idea:"Kernel interface. The kernel shares information through special files, and our helper on the phone reads them.",
+   ask:[["How do you get these numbers?","A small helper runs on the phone and reads the kernel's file once a second."]] },
+
+ { id:"mon-mem", title:"Phone memory and vitals", tag:"MEMORY", where:"Left side, middle box",
+   say:"This is how the phone's memory is used, and its battery and network.",
+   see:["A percent: how much memory is in use.","A bar split in parts.","Battery, temperature and network speed."],
+   nums:[["programs","Memory used by running apps."],["cached files","Memory holding files the phone read lately. It can be freed quickly."],["free","Memory nobody is using."],["swapped to zram","Memory the phone squeezed to make room. Phones do this in place of a swap file."],["BATTERY","Charge in percent, and temperature in °C."],["NETWORK rx / tx","Data received and sent by the phone, per second."],["PRESSURE","How much the phone is struggling for memory. On this phone the kernel refuses to share it, so it says not readable here."]],
+   idea:"Memory management. It shows how an operating system divides memory between programs, cache and free space.",
+   ask:[["Why does it say not readable here?","The phone's kernel does not allow our helper to read that file. I show the truth, not a zero."]] },
+
+ { id:"mon-proc", title:"Phone processes", tag:"CPU SCHEDULING", where:"Left side, bottom box",
+   say:"These are the programs running on the phone, grouped the way Android schedules them.",
+   see:["Bars at the top: processor use for each scheduling group.","A list below: the busiest processes."],
+   nums:[["foreground","Apps the user is using now. Android gives them the most processor time."],["background","Apps not on screen. They get less."],["system-background, restricted","Lower groups. They get even less."],["PID","The process number."],["CPU %","How much processor that process uses."],["NI","Nice value. A lower number means more important."],["GROUP","Which scheduling group the process is in."]],
+   idea:"CPU scheduling. This is the phone's real scheduler at work. We only watch it; we do not control it.",
+   ask:[["Is this your scheduler?","No. This is Android's own scheduler. My scheduler is the file queue in the middle of the screen."]] },
+
+ { id:"mon-map", title:"System map", tag:"PROCESSES · IPC / PIPES", where:"Centre, top box (the biggest)",
+   say:"This is the architecture of my project, drawn live by the app itself.",
+   see:["Left: PhoneFusion, the parent process.","Middle: its children. adb server, touch, mirror, agent, and one send box for each file.","Right: the phone, with the program each child talks to.","Lines between them: pipes and sockets. A dot moves on a line only when data is really moving."],
+   nums:[["PID","The process number of each box."],["CPU %","How much processor it uses."],["out … B/s","Bytes per second flowing through that pipe."],["idle","No data in the last second."],["Wi-Fi / round trip","The link to the phone and how fast it answers."],["control socket · heartbeat","The connection to the phone app, checked every 2 seconds."],["job object holds N processes","How many processes Windows is keeping inside the box that dies with the app."]],
+   idea:"Processes and inter-process communication. One parent, many children, connected by pipes.",
+   ask:[["What is a green dot?","That child is running."],["Why does a send box appear and disappear?","Each file being sent gets its own child process. When the file is done, that process ends."]] },
+
+ { id:"mon-sched", title:"File queue on the link", tag:"SCHEDULER", where:"Centre, middle box",
+   say:"This is my scheduler: files wait in a queue and take turns on the link.",
+   see:["ON LINK: the file being sent now, with a progress bar.","WAITING: the files in the queue, each with a number and a colour.","LINK: a bar showing the last 30 seconds, coloured by which file was being sent.","A line of averages at the bottom."],
+   nums:[["policy","The rule in use, for example SRTF."],["avg waiting","Average time files waited."],["avg turnaround","Average time from arriving to finished."],["avg response","Average time from arriving to first start."],["pre-emptions","How many times a file was stopped so another could go."],["switches","How many times the link changed from one file to another."],["checking","The file has arrived and is being verified."]],
+   idea:"CPU scheduling. The link is the processor and each file is a process.",
+   ask:[["How do I make this box move in a demo?","Go to Send files and add one big file and two small ones. Then come back here."]] },
+
+ { id:"mon-sync", title:"Bounded buffers", tag:"SYNCHRONISATION", where:"Centre, bottom left box",
+   say:"This shows two threads passing data through a small buffer, and who has to wait.",
+   see:["While a file is being sent: how full each buffer is.","A note when a thread is blocked.","When no file is open, it says idle."],
+   nums:[["put / taken","How many pieces were put into the buffers and taken out."],["producer waited","How many times the maker had to wait because the buffer was full."],["consumer waited","How many times the user had to wait because the buffer was empty."],["touchpad queue","How many touchpad events are waiting, and how many swipes are done."]],
+   idea:"Synchronisation and the producer-consumer problem.",
+   ask:[["Is waiting a bad sign?","No. Waiting is the design working. It stops the fast thread from flooding the slow one."]] },
+
+ { id:"mon-pool", title:"Buffer pool", tag:"MEMORY", where:"Centre, bottom middle box",
+   say:"This is the fixed set of memory blocks that every file uses.",
+   see:["A grid of 29 small squares. A lit square is a block in use."],
+   nums:[["N of 29 blocks in use","How many blocks are busy right now."],["256 KiB each","The size of one block."],["peak","The most blocks ever used at one time in this run."],["rented","How many times a block was taken."],["waited","How many times a thread had to wait for a free block. It should stay 0."]],
+   idea:"Memory management. Fixed, equal blocks are reused, so memory does not grow.",
+   ask:[["Why is it 0 when nothing is being sent?","No file is open, so no block is needed."]] },
+
+ { id:"mon-lock", title:"Ranked locks", tag:"DEADLOCK", where:"Centre, bottom right box",
+   say:"These are the two locks, and the proof that no deadlock has happened.",
+   see:["Two lines: transfer table with rank 10, and phone folder with rank 20.","Who holds each lock right now, or free."],
+   nums:[["rank","The order number of the lock. A lower rank must be taken first."],["taken","How many times the lock was taken."],["contended","How many times a thread had to wait for it."],["waiting now","Threads waiting at this moment."],["refused","Requests in the wrong order that were stopped. It should stay 0."],["cycles found","Deadlocks found. It should stay 0."]],
+   idea:"Deadlock prevention by lock ordering.",
+   ask:[["How do I show a deadlock then?","Open the Deadlock tab and press Provoke with ordering OFF. That is a safe demonstration."]] },
+
+ { id:"mon-child", title:"Child processes", tag:"PROCESS CONTROL", where:"Right side, top box",
+   say:"This is the list of processes my app started, and how each one is doing.",
+   see:["One row for PhoneFusion, the parent.","One row for each child."],
+   nums:[["PID","The process number."],["STATE","running, starting, waiting to restart, or stopped."],["RST","How many times it was restarted."],["EXIT","The exit code of the last time it ended."],["CPU % / CPU s","Processor use now, and total processor time so far."],["MB","Memory it uses."],["job object: created / alive / ended","How many processes have ever been started, how many live now, how many ended."]],
+   idea:"Process management: creating, watching and restarting processes.",
+   ask:[["What does RST 1 mean?","That child stopped once and the parent started it again."]] },
+
+ { id:"mon-thread", title:"Inside PhoneFusion", tag:"THREADS", where:"Right side, middle box",
+   say:"These are the threads working inside my app right now.",
+   see:["A total number of threads.","How many are running, ready, and waiting.","The named threads that the project created."],
+   nums:[["running","Using a processor core right now."],["ready","Wants to run and is waiting for a core."],["waiting","Sleeping until something happens. Most threads wait most of the time."],["mouse-hook","The thread that listens to the touchpad."],["touchpad-swipe","The thread that sends swipes to the phone."],["transfer-…","The threads that read, check and send a file."],["CPU s","Processor time that thread has used."]],
+   idea:"Threads and their states.",
+   ask:[["Why are almost all of them waiting?","A good program does not keep the processor busy. Threads sleep until there is work."]] },
+
+ { id:"mon-live", title:"Link and mirror", tag:"LIVENESS", where:"Right side, bottom box",
+   say:"These three charts show that the connection is alive and how fast it is.",
+   see:["Three small charts over the last 2 minutes."],
+   nums:[["mirror frame rate, fps","Pictures per second from the phone."],["touch command round trip, ms","How fast a touch message goes and comes back."],["control heartbeat round trip","How fast the heartbeat is answered."],["heartbeats sent / answered","They should be equal. If answered falls behind, the link is in trouble."],["last heard","How long ago the phone last answered."],["connected / dropped","How many times the link came up and went down."]],
+   idea:"Failure detection: heartbeats and time-outs.",
+   ask:[["What happens if the heartbeats stop?","After 6 seconds of silence the app closes the link and connects again by itself."]] },
+
+ { id:"mon-events", title:"Events", tag:"EVENTS", where:"Along the bottom",
+   say:"This is a diary of what really happened, newest first.",
+   see:["One line for each event, with its time."],
+   nums:[["started, PID …","A child process was started."],["finished its work (code 0)","A child ended normally."],["exited … restarted","A child crashed and was started again."],["connected / link failed","The phone app's link came up or went down."],["woke / went to sleep","The phone's screen state changed."]],
+   idea:"A system log. Operating systems keep one too.",
+   ask:[["What does a yellow triangle mean?","A warning. Something failed, and the line says what."]] },
+
+ { id:"mon-tab-sched", title:"Tab: Scheduling", tag:"TAB", where:"Second tab at the top",
+   say:"This is the scheduling view in full size.",
+   see:["Add files button and the Policy list.","A big bar chart of which file was sent when.","A table: one row for each file with its times and a check mark.","Below: Which policy suits these files, the comparison of all seven policies."],
+   nums:[["Response","Arrived to first start."],["Waiting","Time spent not being sent."],["Turnaround","Arrived to finished."],["Pre-empted","How many times it was stopped for another file."],["Check","SHA-256 matches means the file arrived perfectly."],["Measured row","What really happened."],["Simulated rows","What would have happened with the other policies."]],
+   idea:"CPU scheduling, with the seven policies.",
+   ask:[["How do I change the policy?","Pick another one in the Policy list. The next files use it."]] },
+
+ { id:"mon-tab-par", title:"Tab: In parallel", tag:"TAB", where:"Third tab at the top",
+   say:"This shows the threads and buffers working at the same time while a file is sent.",
+   see:["For each file: reader, then a buffer, then hash, then a buffer, then send.","Slots filling up in each buffer.","The words BLOCKED: buffer full when a thread must wait.","The pool squares and a chart of buffer use."],
+   nums:[["reader","Reads the file from the disk."],["hash","Works out the file's fingerprint."],["send","Sends the piece to the phone."]],
+   idea:"Concurrency, the producer-consumer problem, and back-pressure.",
+   ask:[["When should I open this tab?","While a file is being sent. With no file it is empty."]] },
+
+ { id:"mon-tab-dead", title:"Tab: Deadlock", tag:"TAB", where:"Fourth tab at the top",
+   say:"This shows a deadlock being made, found and fixed, and then prevented.",
+   see:["A drawing of threads and locks.","Two buttons: Provoke with ordering OFF, and Provoke with ordering ON."],
+   nums:[["Ordering OFF","Two threads take the locks in opposite order. A red circle appears. That is the deadlock. Then one thread gives up and both finish."],["Ordering ON","The same test, but the wrong-order request is refused. No circle can form."]],
+   idea:"Deadlock: detection, recovery and prevention. It is marked as a demonstration.",
+   ask:[["Is this the real product deadlocking?","No. It is a safe demonstration with real threads and the real lock manager. The product itself always uses ordering."]] },
+
+ { id:"mon-tab-proc", title:"Tab: Processes", tag:"TAB", where:"Fifth tab at the top",
+   say:"Here I can end a child process and watch it come back.",
+   see:["A table of the parent and its children.","Controls for priority and processor cores.","A button: End it and watch."],
+   nums:[["Priority","How important Windows treats the process. You can set it lower or higher and Windows shows the new value."],["Affinity","Which processor cores the process may use."],["End it and watch","Kills the chosen child for real. The view then shows the exit code, the waiting time, and the time until a new process is running."]],
+   idea:"Process management and process priority.",
+   ask:[["Is it safe to press End it and watch?","Yes. The phone picture stops for a second or two and comes back by itself. It asks you to confirm first."]] },
+];
+
+const mon = document.getElementById('monitor');
+const sep = el('li'); sep.style.gridColumn = '1 / -1'; sep.style.marginTop = '8px';
+const mlink = el('a'); mlink.href = '#os-monitor'; mlink.append(el('span', 'n', '★'), el('span', null, 'The OS monitor, explained box by box')); sep.append(mlink); toc.append(sep);
+MONITOR.forEach(m => {
+  const card = el('article'); card.id = m.id;
+  const head = el('div', 'head');
+  head.append(el('h2', null, m.title), el('span', 'time', m.tag));
+  card.append(head);
+  card.append(el('p', 'lead', 'Where: ' + m.where));
+  const say = el('p', 'say'); say.append(el('span', null, 'Say this')); say.append(document.createTextNode(m.say)); card.append(say);
+  const see = el('section'); see.append(el('h3', null, 'What you see'));
+  const ul = el('ul'); m.see.forEach(x => ul.append(el('li', null, x))); see.append(ul); card.append(see);
+  const nums = el('section'); nums.append(el('h3', null, 'What each thing means'));
+  const dl = el('dl'); m.nums.forEach(([w, d]) => { const row = el('div', 'word'); row.append(el('dt', null, w + ': '), el('dd', null, d)); dl.append(row); });
+  nums.append(dl); card.append(nums);
+  const idea = el('section'); idea.append(el('h3', null, 'The OS idea'), el('p', null, m.idea)); card.append(idea);
+  const qa = el('section', 'qa'); qa.append(el('h3', null, 'If they ask'));
+  m.ask.forEach(([q, ans]) => { const row = el('div'); row.append(el('p', 'q', q), el('p', 'a', ans)); qa.append(row); });
+  card.append(qa);
+  mon.append(card);
 });
 
 // Open on the slide named in the address, if there is one.
