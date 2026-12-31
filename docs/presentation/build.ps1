@@ -1,9 +1,10 @@
 # Builds the deck and exports it to PDF (and, with -Images, one PNG per slide into _render\).
-#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Images] [-ScreenshotsFrom <folder>]
+#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Images] [-ScreenshotsFrom <folder>] [-Name <file name without extension>]
+# -Name writes the deck under another name, for when the usual file is open in PowerPoint.
 # Needs Node.js. The PDF and the images need PowerPoint; without it only the .pptx is written.
 # -ScreenshotsFrom copies the PNG/JPEG files found in that folder into assets\app\. A copied file is
 # only used once screenshots.json marks it "reviewed": true and gives it callouts (see that file).
-param([switch]$Images, [string]$ScreenshotsFrom)
+param([switch]$Images, [string]$ScreenshotsFrom, [string]$Name = 'PhoneFusion-OS-presentation')
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -16,11 +17,12 @@ if ($ScreenshotsFrom -and (Test-Path $ScreenshotsFrom)) {
 }
 
 if (-not $env:NODE_PATH -and -not (Test-Path "$here\node_modules\pptxgenjs")) { npm install --no-audit --no-fund }
+$env:PF_DECK_NAME = $Name
 node build-deck.js
 if ($LASTEXITCODE -ne 0) { throw "build-deck.js failed" }
 
-$pptx = Join-Path $here 'PhoneFusion-OS-presentation.pptx'
-$pdf = Join-Path $here 'PhoneFusion-OS-presentation.pdf'
+$pptx = Join-Path $here "$Name.pptx"
+$pdf = Join-Path $here "$Name.pdf"
 $wasRunning = [bool](Get-Process POWERPNT -ErrorAction SilentlyContinue)
 try { $app = New-Object -ComObject PowerPoint.Application } catch { Write-Host 'PowerPoint not found: no PDF written.'; exit 0 }
 try {

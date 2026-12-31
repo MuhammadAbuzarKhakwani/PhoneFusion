@@ -79,7 +79,7 @@ footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--lin
       <li><b>Words to know</b> explains the hard words.</li>
       <li><b>If they ask</b> gives short answers to likely questions.</li>
     </ol>
-    <p class="lead">Slides 1 to 10 are the talk. Slides 11 and 12 are extra slides, only for questions.</p>
+    <p class="lead">The slides use easy words first, with the real operating system word beside them in brackets. Slides 1 to 10 are the talk. Slides 11 and 12 are extra slides, only for questions.</p>
   </section>
 
   <nav aria-label="List of slides"><h3>All slides</h3><ol id="toc"></ol></nav>
@@ -107,84 +107,84 @@ footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--lin
 // One entry per slide: n, title, time, say (the sentence on the slide), means, point, words, ask.
 const SLIDES = [
  { n:1, title:"Title", time:"15 s",
-   say:"Use an Android phone from a Windows laptop, explained as an operating system.",
+   say:"This app lets you use an Android phone from a Windows laptop.",
    means:["PhoneFusion lets you use your Android phone on your laptop screen.","You use the mouse, the keyboard and the touchpad.","In this talk you explain how it works using operating system ideas."],
-   point:["The drawing: a laptop with a phone window, and a phone below it joined by USB or Wi-Fi.","Type your own name, course and date on the empty line before you present."],
+   point:["The drawing: a laptop with a phone window, and a phone below it joined by USB or Wi-Fi.","The three presenter names, the subject and the date."],
    words:[["Operating system (OS)","The main program of a computer. It starts programs, shares the processor between them, and keeps them safe. Windows and Android are operating systems."]],
    ask:[["What is this project in one line?","It shows my Android phone in a window on Windows and lets me control it, and I built it using operating system ideas."]] },
 
- { n:2, title:"The gap, and the idea", time:"20 s",
-   say:"A Mac shows an iPhone in a window; PhoneFusion does it for Android by acting like an operating system.",
+ { n:2, title:"The problem and the idea", time:"20 s",
+   say:"Windows has no built-in way to use an Android phone. PhoneFusion adds one.",
    means:["On a Mac, an iPhone just appears in a window. Nothing to set up.","On Windows, there is nothing built in that works with every Android phone. PhoneFusion fills this gap.","Using a phone this way needs many small programs working together. PhoneFusion manages them, the same way an operating system manages programs.","It does six jobs: creates them, keeps them alive, connects them, schedules their work, protects shared things, and limits memory."],
    point:["Top left: Mac and iPhone, built in.","Top right: Windows and Android, missing.","Bottom: the six numbered cards, one by one. Each card is one later slide."],
    words:[["Process","A program that is running."],["Thread","A smaller worker inside a process."],["Session","The time when the phone and laptop are connected and working together."],["Built in","It comes with the computer. You do not install anything."]],
    ask:[["Is it impossible on Windows without your project?","No. Showing the screen is possible with other tools. What is missing is everything around it: staying connected, unlocking, wireless, swipes, sending files. I built that part."],["Did you write the screen picture part?","No. The picture comes from an open-source viewer, used without changes. Everything around it is mine."],["Why do you call it an operating system?","Because it does the same six jobs for its programs that an operating system does."]] },
 
- { n:3, title:"Architecture", time:"20 s",
-   say:"One parent process starts five kinds of child process and reaches the phone through them.",
+ { n:3, title:"How it is built", time:"20 s",
+   say:"One main program starts five helper programs to reach the phone.",
    means:["PhoneFusion is the parent. It starts helper programs, called children.","Each child has one job: the connection, the screen picture, touches, phone statistics, sending a file.","The children talk to programs on the phone."],
-   point:["Left: the parent, with its threads in violet.","Middle: the five children inside a dashed box. The box is the job object.","Right, in blue: the phone and the programs running on it.","Solid arrows are pipes. The dashed line is a socket with a heartbeat."],
+   point:["Left: the main program (the parent process), with its workers (threads) in violet.","Middle: the five helper programs (child processes) inside a dashed box. The box is the job object.","Right, in blue: the phone and the programs running on it.","Solid arrows are pipes. They are marked: to main, to helper, or both ways.","The dashed line is a network link (socket) with an I am alive message every 2 seconds."],
    words:[["Parent process","The program that starts other programs."],["Child process","A program started by the parent."],["Job object","A Windows box that holds processes together. If the parent closes, Windows closes everything in the box."],["Pipe","A one-way tube that carries data from one process to another."],["Socket","A two-way connection, like a phone call between two programs."],["Kernel","The centre of an operating system. It controls the hardware."]],
    ask:[["Why so many processes and not one?","Each one does a different job. If one crashes, the others keep running, and the parent restarts only the broken one."],["What happens to the children if the app crashes?","Windows closes all of them, because they are inside one job object. Nothing is left running."],["What is the agent on the phone?","A small helper of ours. It injects touches and reads information from the phone's kernel."]] },
 
- { n:4, title:"Process management", time:"20 s",
-   say:"Every child is created, watched, and restarted if it dies.",
+ { n:4, title:"Keeping the helpers alive", time:"20 s",
+   say:"Each helper is started, watched, and started again if it stops.",
    means:["The parent starts each child in a careful order: create it paused, put it in the box, then let it run.","A thread watches each child. When a child stops, the parent knows and reads its exit code.","If the child stopped by mistake, the parent waits a short time and starts it again."],
    point:["The six numbered boxes at the top, left to right.","The red box: crash loop, where the parent gives up.","The screenshot below with its four labels: ended, exit code collected, wait chosen, new process.","The big number: 427 ms."],
    words:[["Exit code","A number a program gives when it ends. 0 means it ended normally. Another number means a problem."],["Back-off","Waiting a little before trying again. Each time it fails, the wait gets longer."],["Crash loop","When a program keeps crashing again and again. After too many times, the parent gives up."],["Suspended","Created but paused. It has not started running yet."]],
    ask:[["How fast does it recover?","A new process is running 427 milliseconds after the old one is killed. You see the picture again in about 2 seconds."],["Why create the child paused?","So it can be put in the job object before it runs. Then nothing it starts can escape."],["Why wait before restarting?","If it restarted at once and failed again, it would waste the processor. Waiting gives the problem time to go away."]] },
 
- { n:5, title:"Communication and threads", time:"20 s",
-   say:"Processes talk through pipes with a heartbeat, and threads share a buffer where the producer waits when it is full.",
+ { n:5, title:"How programs and workers talk", time:"20 s",
+   say:"Programs talk through pipes. Workers share a waiting area with a fixed size.",
    means:["Processes cannot read each other's memory. Here they send data through pipes.","The phone app sends a small message every 2 seconds. If none comes for 6 seconds, the link is closed and tried again.","Inside the app, one thread makes data and another uses it. Between them is a small waiting area with a fixed size.","When the waiting area is full, the maker must stop and wait."],
    point:["Left: the two pipes between parent and child.","Left, below: the timeline. Green marks are heartbeats. The red bar is 6 seconds of silence.","Right: the reader thread in red, marked BLOCKED, and the full buffer next to it.","The number: a producer had to wait 328 times."],
    words:[["IPC","Inter-process communication. How two running programs send data to each other."],["Heartbeat","A small message sent again and again to say: I am still here."],["Time-out","Giving up after waiting too long."],["Producer","The thread that makes the data."],["Consumer","The thread that uses the data."],["Bounded buffer","A waiting area with a fixed size."],["Semaphore","A counter that threads use to take turns. At zero, the next thread waits."],["Monitor","A lock together with a way to wait and to wake up."]],
    ask:[["Why a heartbeat?","A broken connection does not always say it is broken. Silence is the only sign. The heartbeat makes silence easy to see."],["Is the producer waiting a problem?","No. It is the design working. It stops the fast thread from flooding the slow one."],["Did you build the buffer yourself?","Yes, twice. Once as a monitor and once with semaphores."],["Did you find any problem with pipes?","Yes. On Windows, raw sound sent through the pipe was damaged. I found it by sending a known signal and comparing what came back. The fix was to send it as text."]] },
 
- { n:6, title:"CPU scheduling", time:"25 s",
-   say:"Each file is a process on the link, and a small file overtakes a large one.",
+ { n:6, title:"Who goes next (scheduling)", time:"25 s",
+   say:"Each file waits for its turn. A small file can go before a big one.",
    means:["Only one file can use the connection at a time. So someone must choose who goes next.","This is the same problem as sharing a processor between programs.","The link is the processor. Each file is a process. A small file can jump ahead of a big one."],
    point:["Label 1: a 24 MB file is being sent.","Label 2: three small files arrive, and the big one is stopped.","Label 3: the small ones go, shortest first.","Label 4: the big file continues.","Label 5: the times for each file.","Label 6: the three averages."],
    words:[["Scheduling","Choosing who gets the processor next."],["Gantt chart","A bar picture showing who ran, and when."],["Pre-emption","Stopping the one that is running so that another can go."],["Burst time","How much work a process needs. Here it is the size of the file."],["Time slice","One small turn. Here it is one chunk of 256 KB."],["Waiting time","How long a file waited without being sent."],["Turnaround time","Time from when a file arrives to when it is finished."],["Response time","Time from when a file arrives to when it first starts."],["SRTF","Shortest remaining time first. The one with the least work left goes next."]],
    ask:[["Which policies can it use?","Seven: FCFS, SJF, SRTF, LJF, LRTF, Round Robin, and Priority with ageing."],["Is this a simulation?","No. This chart is a real run on the phone. The times are measured, and every file was checked."],["Which policy is best?","It depends on the files. The app replays your real files under all seven policies and shows which gives the shortest waiting. For mixed sizes it is SRTF."],["Can a big file wait forever?","Not with Priority and ageing. A waiting file becomes more important every 10 seconds."]] },
 
- { n:7, title:"Deadlock and memory", time:"25 s",
-   say:"Locks are always taken in the same order, and a fixed pool of buffers keeps memory flat.",
+ { n:7, title:"No stuck workers, and steady memory", time:"25 s",
+   say:"Locks are always taken in the same order. Memory use stays the same.",
    means:["A deadlock is when two workers each wait for something the other holds. Both wait forever.","The product avoids this with one rule: always take the locks in the same order.","The amber box is a demonstration with the rule switched off: a deadlock is made, found, and fixed.","For memory, the app keeps 29 equal blocks and reuses them. A very big file uses the same memory as a small one."],
    point:["Left: the two locks with their ranks, 10 and 20.","The green arrow, allowed, and the red arrow, refused.","The amber box: the three times of the demonstration.","Right: the grid of 29 squares, 21 filled.","The line saying memory did not change for a 120 MB file."],
    words:[["Lock","A way to let only one thread use something at a time."],["Deadlock","Threads waiting for each other forever."],["Rank","The order number of a lock. Lower rank must be taken first."],["Cycle","A circle of waiting. A circle means deadlock."],["Buffer","A block of memory that holds data for a short time."],["Pool","A fixed set of blocks that are reused."]],
    ask:[["Does your product ever deadlock?","No. It prevents deadlock by ordering. Finding and fixing one is shown only as a demonstration."],["What are the four conditions for deadlock?","Mutual exclusion, hold and wait, no pre-emption, and circular wait. Lock ordering removes circular wait."],["Why not the Banker's algorithm?","It needs to know in advance the most each thread will ever ask for. This program does not know that."],["Why 29 blocks?","Four files can be sent at once. Each needs a few blocks. That adds up to 28, plus one spare."]] },
 
- { n:8, title:"One swipe, end to end", time:"20 s",
-   say:"One swipe passes through thirteen steps and shows on screen about 75 milliseconds later.",
+ { n:8, title:"One swipe, step by step", time:"20 s",
+   say:"One swipe takes thirteen steps. It shows on screen in about 75 ms.",
    means:["This slide follows one swipe from your fingers to the phone, and the picture back to your screen.","Steps 1 to 6 take the touch to the phone.","Steps 7 to 13 are the phone reacting and the picture coming back."],
    point:["Step 1, your fingers on the touchpad.","Steps 2 and 3, two threads on the laptop.","Step 6, our agent putting the touch into the phone.","Step 13, the picture on the laptop.","The three numbers: 75 ms by cable, 84 ms over Wi-Fi, and 2.3 to 7.1 ms for the command alone."],
    words:[["Millisecond (ms)","One thousandth of a second. 75 ms is less than a tenth of a second."],["Hook","A way to ask Windows to tell you about every touchpad event."],["Encoder / decoder","The encoder makes the video small to send. The decoder turns it back into a picture."],["Median","The middle value. Half the results are faster and half are slower."],["Shell user","A special user on the phone with more rights than a normal app."]],
    ask:[["Can it be faster?","I tried four different settings. None made it faster. About 75 ms is the limit of this design."],["How did you measure it?","The laptop sends a touch and watches the window until it changes. It did this 30 times."],["How can your agent touch the phone?","It runs as the shell user. The phone's kernel allows that user to do more than a normal app. Some things are still refused, and the monitor says so."]] },
 
  { n:9, title:"The live monitor", time:"20 s",
-   say:"The monitor shows the whole system live, and every panel is one idea from this talk.",
+   say:"The monitor shows everything live. Each panel is one idea from this talk.",
    means:["This is the live dashboard inside the app.","Each box shows one operating system idea, with real numbers that change every second.","It is the whole talk on one screen."],
    point:["The eight numbered panels, in order.","The list on the right that names each one.","Best three to point at: 2 the system map, 4 the file queue, 3 the child processes."],
    words:[["Panel","One box on the dashboard."],["Live","Happening now, not recorded."],["PID","Process ID. The number the operating system gives to each running program."]],
    ask:[["Are the numbers on this slide results?","No. They are just what the screen showed at the moment of the picture."],["Does the monitor slow the phone?","The phone helper runs only while the monitor is open. When it is closed, the phone pays nothing."],["What do the boxes mean?","Each one is explained further down this page, box by box."]] },
 
- { n:10, title:"Results, limits, and the demonstration", time:"20 s",
-   say:"These are the measured results and the limits; now the live demonstration.",
+ { n:10, title:"Results, limits, and the live demo", time:"20 s",
+   say:"These are the real results and the limits. Now the live demo.",
    means:["The four big numbers are the main results. Each was really measured.","The red strip is honest about what does not work yet.","Then you show the real app, in five steps."],
    point:["The four numbers: 75 ms, 427 ms, 120 MB, 1.5 s.","The red strip with the limits.","The five demonstration steps."],
    words:[["Checksum (SHA-256)","A kind of fingerprint of a file. If it is the same on both sides, the file arrived without any change."],["USB debugging","A setting on the phone that lets a computer control it. It must be switched on once."]],
    ask:[["What are the main numbers?","75 ms from a touch to the picture changing. 427 ms to restart a killed process. A 120 MB file sent and checked. 1.5 s to unlock by fingerprint."],["What are the limits?","One phone and one laptop tested. Files go only from laptop to phone. Phone calls through the laptop are not finished."],["What are the demo steps?","Open the phone and swipe. End a process and watch it return. Send one large file and two small ones. Make a deadlock with the order off, then on. Finish on the monitor."],["What if the phone is not connected during the demo?","The app has a preview mode. It shows the same screens with sample data, and a banner says it is a preview."]] },
 
- { n:11, title:"Checks, and topics not used (extra)", time:"questions",
-   say:"Automated tests check the claims, and the topics not used are listed openly.",
+ { n:11, title:"How it is checked (extra)", time:"questions",
+   say:"Tests check the claims. Topics not used are listed openly.",
    means:["The project has many automatic tests.","Some tests check that the project does not claim things that are not true.","Some operating system topics are not used at all, and the slide says so."],
    point:["The test numbers.","The list of topics not used."],
    words:[["Automated test","A small program that checks that another program works correctly."]],
    ask:[["Which topics are not used?","The Banker's algorithm, memory fitting (first, best and worst fit), and disk scheduling."],["How many tests are there?","More than two hundred for the laptop side. Run them before the talk if you want to say how many pass."]] },
 
  { n:12, title:"Built on (extra)", time:"questions",
-   say:"The screen picture comes from open-source software, used unmodified; the rest was written for this project.",
+   say:"The screen picture comes from open-source software, not changed. The rest is ours.",
    means:["You did not write the part that shows the phone screen.","That part is free, open software. You use it without changing it.","Everything around it is your own work."],
    point:["The list of what is used from others.","The list of what was written for this project."],
    words:[["Open source","Software that anyone may read and use for free."],["Unmodified","Not changed."],["Licence","The rules for using someone else's software."]],
