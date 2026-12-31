@@ -273,8 +273,10 @@ const TALK = {
 		["Follow the four steps.", "The laptop checks your finger. Then PhoneFusion types the phone's PIN for you."],
 		"Is the fingerprint sent to the phone? No. A fingerprint never leaves its device. The laptop checks your finger, and that unlocks the saved PIN. Where is the PIN kept? On the laptop, locked (encrypted). It can only be opened after the laptop checks your finger. Is that safe? Anyone who can pass the laptop's fingerprint or sign-in check can open the phone, so it is a choice you make. Why is the PIN pad black in the window? Android hides the PIN pad from every screen capture. Does it always work? It worked in real use. The first two fast tries once failed, so a slower way is kept as a backup."],
 	"Keeps itself running": ["It keeps itself running", "Helpers are watched and started again if they stop. This is process management.",
-		["On top is what happens when a helper stops.", "Below is the app's own record. A new helper was running 427 ms after the stop.", "This is the last slide. Thank the audience."],
+		["On top is what happens when a helper stops.", "Below is the app's own record. A new helper was running 427 ms after the stop."],
 		"How does the main program know a helper stopped? One worker waits for each helper and reads its end number, the exit code. What if it keeps failing? The wait gets a little longer each time. After more than 5 failures in a minute, the app gives up and says so. How long until I see the phone again? About 2 seconds, because the picture must start again. What if the main program itself closes? All helpers are in one box, called a job object. Windows closes them all, so nothing is left behind."],
+	"Thank you": ["Thank you", "Thank you. Questions?", ["Thank the audience and ask for questions."],
+		"The numbers, the limits and the demo steps are in the section 'After the slides' of this script."],
 	"Backup: the operating-system side": ["For questions: the operating-system side", "These operating-system ideas are inside the project.", [],
 		"Scheduling: files sent to the phone take turns on one link. Seven rules can be chosen; the usual one sends the file with the least left first, so a small file can go before a big one. In one measured run the average wait was 1.26 seconds. Deadlock: two locks are always taken in the same order, so two workers cannot wait for each other. In real use nothing got stuck. Memory: 29 boxes of the same size are made once and used again; at most 21 were in use, and sending a 120 MB file did not change the memory used. Bounded buffer: a waiting area with two places between workers; when it is full the first worker waits. Monitor page: it shows the helpers, the pipes, the file queue and the phone's numbers live. What did you not use? The Banker's algorithm, first fit, best fit, worst fit, and disk scheduling: this program does not need them. A readers-writer lock and a page-replacement cache are written and tested, but no feature uses them yet. How is it tested? There are 208 tests for the laptop side and 19 for the phone side. That is a count of the code; run them before the talk to say how many pass."],
 	"Backup: built on": ["Built on", "The screen picture comes from open-source software, not changed. The rest is ours.", [],
@@ -619,6 +621,17 @@ section("The talk");
 	M(s, "operating-system ideas used here", MX, 5.72, 6, 0.22, { color: K.text });
 	let px = MX;
 	[["programs and helpers (processes)", 3.3], ["tubes for data (pipes)", 2.4], ["workers (threads)", 2.0], ["starting again after a stop", 2.9]].forEach(([t, w]) => { pill(s, px, 6.05, w, 0.42, t, K.acc, { fs: 11 }); px += w + 0.15; });
+}
+
+// =============================================================================================
+// 10. Thank you
+// =============================================================================================
+{
+	const s = slide({ master: "TITLE", label: "Thank you", say: "" });
+	M(s, "operating systems  ·  semester project", MX, 2.2, 7, 0.3, { color: K.acc, fontSize: 13 });
+	T(s, "Thank you", MX, 2.6, 9, 1.3, { fontSize: 66, bold: true });
+	T(s, "Questions?", MX, 3.95, 9, 0.6, { fontSize: 24 });
+	T(s, "PhoneFusion", MX, 5.3, 7, 0.4, { fontSize: 16, color: K.muted });
 }
 
 // =============================================================================================
