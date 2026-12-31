@@ -12,7 +12,10 @@ namespace PhoneFusion.App;
 /// </summary>
 public partial class App : System.Windows.Application, ITrayActions
 {
+    private const string SecondStartName = "PhoneFusion.TrayHost.Show";
     private Mutex? _singleInstance;
+    private PhoneFusion.Core.Setup.SecondStart? _secondStart;
+    private ShellWindow? _shell;
     private SessionSupervisor? _supervisor;
     private TrayIcon? _tray;
     private GlobalHotkey? _hotkey;
@@ -61,11 +64,20 @@ public partial class App : System.Windows.Application, ITrayActions
         bool first;
         try { first = _singleInstance.WaitOne(0); }
         catch (AbandonedMutexException) { first = true; }
-        if (!first) { Shutdown(); return; }
+        // A second start does not run: it asks the copy that is running to show its window, and ends.
+        if (!first)
+        {
+            using (var running = new PhoneFusion.Core.Setup.SecondStart(SecondStartName)) running.Signal();
+            Shutdown();
+            return;
+        }
+        _secondStart = new PhoneFusion.Core.Setup.SecondStart(SecondStartName);
+        _secondStart.Listen(() => Dispatcher.BeginInvoke(() => ShowShell()));
 
         _settings = Settings.Load();
         _status = new MainWindow();
         _status.OpenPhoneRequested += OpenPhone;
+        _status.Secrets = () => [_activeSerial, _settings.WirelessPhoneSerial, .. _supervisor?.Devices.Select(d => d.Serial) ?? []];
         _log = new LogFile();
         _status.AddLog("supervisor", $"log file: {_log.Path}");
         // What stands in the way on this computer is shown above the log, each with what to do about it.
@@ -119,11 +131,14 @@ public partial class App : System.Windows.Application, ITrayActions
             _send.Log += line =>
             {
                 Log(line);
+                if (line.StartsWith("transfer policy: ")) _events.Add("scheduler", "policy changed to " + line["transfer policy: ".Length..]);
                 if (line.StartsWith("transfer policy: ") && _send.PolicyKey != _settings.TransferPolicy) { _settings.TransferPolicy = _send.PolicyKey; _settings.Save(); }
             };
             if (_settings.TransfersYieldToPhoneWindow)
                 _send.YieldToInteractive = () => IsOpen(_mirror) && _mirror!.ProcessId is { } engine && EngineWindow.PointerIsOver(engine);
-            _send.Finished += item => { if (item.State == PhoneFusion.Transfer.Send.SendState.Failed) _tray?.Notify($"{item.Name} was not sent: {item.Error}"); };
+            _send.Finished += item => { if (item.State == PhoneFusion.Transfer.Send.SendState.Failed) Tell($"{item.Name} was not sent: {item.Error}"); };
+            _send.Finished += item => _events.Add("transfer", DescribeSent(item),
+                item.State == PhoneFusion.Transfer.Send.SendState.Failed ? PhoneFusion.Core.Concepts.HealthLevel.Degraded : PhoneFusion.Core.Concepts.HealthLevel.Ok);
 
             // The phone-side pieces: the companion app's control link and the statistics agent.
             if (PhonePackages.Find(AppContext.BaseDirectory) is { } packages)
@@ -134,7 +149,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 if (_settings.CallsThroughLaptop)
                 {
                     _calls = new CallBridge(_supervisor, () => _activeSerial, Log) { EchoGate = _settings.CallEchoGate, MutePhoneMicrophone = _settings.CallMutePhoneMicrophone, Ready = () => _touch?.Ready == true };
-                    _calls.Ringing += () => { Log("the phone is ringing"); _tray?.Notify("Incoming call. Answer it in the phone window; the laptop's microphone and speakers take over."); };
+                    _calls.Ringing += () => { Log("the phone is ringing"); Tell("Incoming call. Answer it in the phone window; the laptop's microphone and speakers take over."); };
                     _calls.Start();
                 }
                 _stats.Sample += sample => Dispatcher.BeginInvoke(() => _dashboard?.Show(sample));
@@ -144,7 +159,13 @@ public partial class App : System.Windows.Application, ITrayActions
                 {
                     DeviceId = identity.DeviceId, DeviceName = Environment.MachineName, AppVersion = "0.1",
                 });
-                _link.StateChanged += state => { Log($"phone app: {state}"); Dispatcher.BeginInvoke(RefreshLinkText); };
+                _link.StateChanged += state =>
+                {
+                    Log($"phone app: {state}");
+                    var down = state.StartsWith("link ", StringComparison.Ordinal);
+                    _events.Add("control link", PhoneFusion.Core.Concepts.Telemetry.Scrub(state, [_activeSerial]), down ? PhoneFusion.Core.Concepts.HealthLevel.Degraded : PhoneFusion.Core.Concepts.HealthLevel.Ok);
+                    Dispatcher.BeginInvoke(RefreshLinkText);
+                };
                 _link.MessageReceived += message =>
                 {
                     if (message.Type != PhoneFusion.Protocol.V1.MessageType.DeviceState) return;
@@ -166,6 +187,7 @@ public partial class App : System.Windows.Application, ITrayActions
                                 var previous = _activeSerial;
                                 _activeSerial = ready.Serial;
                                 if (previous is not null) Log($"moving the session from {previous} to {ready.Serial}");
+                                _events.Add("session", previous is null ? $"phone connected over {(ready.IsWireless ? "Wi-Fi" : "USB")}" : $"session moved to {(ready.IsWireless ? "Wi-Fi" : "USB")}");
                                 _link.Start(ready.Serial);
                                 await _touch.StopAsync();
                                 if (previous is not null)
@@ -380,11 +402,11 @@ public partial class App : System.Windows.Application, ITrayActions
         if (!_hotkey.Registered) Log("Ctrl+Alt+P is taken by another program; use the tray icon.");
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {
-            _tray = new TrayIcon(this, _settings);
+            _tray = new TrayIcon(this);
             Log("tray icon ready");
         });
 
-        if (!e.Args.Contains("--background")) ShowStatus();
+        if (!e.Args.Contains("--background")) ShowShell();
     }
 
     private void Log(string line)
@@ -400,7 +422,7 @@ public partial class App : System.Windows.Application, ITrayActions
         var ready = devices.FirstOrDefault(d => d.State == DeviceState.Device);
         if (ready is not null) return ready;
 
-        _tray?.Notify(devices.Any(d => d.State == DeviceState.Unauthorized)
+        Tell(devices.Any(d => d.State == DeviceState.Unauthorized)
             ? "Tap Allow on the phone's USB debugging prompt."
             : _settings.WirelessAddress is null ? "No phone found. Plug it in with USB debugging switched on." : "Phone not found on Wi-Fi. Check that it is on the same network, or plug it in once.");
         ShowStatus();
@@ -513,6 +535,7 @@ public partial class App : System.Windows.Application, ITrayActions
         _phoneScreenOn = screenOn;
         _phoneLocked = locked;
         Log($"phone: {(screenOn ? "awake" : "asleep")}, {(locked ? "locked" : "unlocked")}");
+        _events.Add("phone", $"{(woke ? "woke" : slept ? "went to sleep" : screenOn ? "awake" : "asleep")}, {(locked ? "locked" : "unlocked")}");
         if (!IsOpen(_mirror) || _mirror!.ProcessId is not { } engine) return;
 
         if (woke)
@@ -562,7 +585,7 @@ public partial class App : System.Windows.Application, ITrayActions
         {
             if (!await _phoneLock!.IsLockedAsync(serial))
             {
-                if (askIfNotLocked) _tray?.Notify("The phone is already unlocked.");
+                if (askIfNotLocked) Tell("The phone is already unlocked.");
                 return;
             }
             Log("phone is locked: asking Windows Hello");
@@ -580,7 +603,7 @@ public partial class App : System.Windows.Application, ITrayActions
             if (pin is null)
             {
                 Log("unlock cancelled, or the saved PIN can no longer be read");
-                _tray?.Notify("Unlock cancelled. If Windows Hello was reset, set up fingerprint unlock again.");
+                Tell("Unlock cancelled. If Windows Hello was reset, set up fingerprint unlock again.");
                 return;
             }
             if (_touch?.Ready == true) // checked now, not at the prompt: at start-up the injector comes up a moment after the prompt
@@ -618,14 +641,14 @@ public partial class App : System.Windows.Application, ITrayActions
             if (pad == PhoneLock.PinPad.NotShowing)
             {
                 Log("could not reach the phone's PIN pad; nothing was typed");
-                _tray?.Notify("Could not reach the phone's PIN pad. Unlock it on the phone this time.");
+                Tell("Could not reach the phone's PIN pad. Unlock it on the phone this time.");
                 return;
             }
             var unlocked = await _phoneLock.EnterPinAsync(serial, pin);
             if (unlocked) _phoneLocked = false;
             Log($"{(unlocked ? "phone unlocked" : "the phone did not accept the saved PIN")} " +
                 $"(fingerprint accepted at {helloMs} ms, PIN pad ready at {padMs} ms, done at {watch.ElapsedMilliseconds} ms)");
-            if (!unlocked) _tray?.Notify("The phone did not accept the saved PIN. Has it changed?");
+            if (!unlocked) Tell("The phone did not accept the saved PIN. Has it changed?");
         }
         catch (Exception e) { Log($"unlock failed: {e.Message}"); }
         finally
@@ -640,12 +663,12 @@ public partial class App : System.Windows.Application, ITrayActions
         if (ReadyPhone() is not { } phone) return;
         if (!await HelloKey.IsAvailableAsync())
         {
-            _tray?.Notify("Windows Hello is not set up on this laptop. Set it up in Windows Settings, Accounts, Sign-in options.");
+            Tell("Windows Hello is not set up on this laptop. Set it up in Windows Settings, Accounts, Sign-in options.");
             return;
         }
         var saved = new PinSetupWindow(pin => _vault!.StoreAsync(Known(phone.Serial), pin)).ShowDialog() == true;
         Log(saved ? "fingerprint unlock set up for this phone" : "fingerprint unlock setup cancelled");
-        if (saved) _tray?.Notify("Fingerprint unlock is on. It will ask when the phone is locked.");
+        if (saved) Tell("Fingerprint unlock is on. It will ask when the phone is locked.");
     }
 
     public async void TurnOffFingerprintUnlock()
@@ -653,7 +676,7 @@ public partial class App : System.Windows.Application, ITrayActions
         foreach (var device in _supervisor?.Devices ?? []) _vault?.Forget(Known(device.Serial));
         await HelloKey.DeleteAsync();
         Log("fingerprint unlock turned off; saved PIN erased");
-        _tray?.Notify("Fingerprint unlock is off and the saved PIN has been erased.");
+        Tell("Fingerprint unlock is off and the saved PIN has been erased.");
     }
 
     public void OpenPhoneCamera(string facing)
@@ -680,7 +703,7 @@ public partial class App : System.Windows.Application, ITrayActions
         catch (Exception e)
         {
             Log($"could not open the laptop camera: {e.Message}");
-            _tray?.Notify("The Windows Camera app could not be opened.");
+            Tell("The Windows Camera app could not be opened.");
         }
     }
 
@@ -700,7 +723,6 @@ public partial class App : System.Windows.Application, ITrayActions
     private void ApplySettings()
     {
         _settings.Save();
-        _tray?.ShowChoices(_settings);
         if (!IsOpen(_mirror)) return;
         _ = Dispatcher.InvokeAsync(async () =>
         {
@@ -717,10 +739,11 @@ public partial class App : System.Windows.Application, ITrayActions
         var link = d.IsWireless ? "Wi-Fi" : "USB";
         return d.State switch
         {
-            DeviceState.Device => d.IsWireless ? $"Connected over Wi-Fi, no cable needed ({d.Serial})" : $"Connected over {link}: {d.Serial}",
+            // No serial number here: this line is shown in the main window, which may be on a projector.
+            DeviceState.Device => d.IsWireless ? "Connected over Wi-Fi, no cable needed" : $"Connected over {link}",
             DeviceState.Unauthorized => "Waiting for you to tap Allow on the phone",
-            DeviceState.Offline => $"Phone is offline: {d.Serial}",
-            _ => $"Phone state unknown: {d.Serial}",
+            DeviceState.Offline => "The phone is offline",
+            _ => "The phone's state is unknown",
         };
     }
 
@@ -733,43 +756,108 @@ public partial class App : System.Windows.Application, ITrayActions
     }
 
     /// <summary>
-    /// Opens the dashboard and starts the statistics agent. The agent runs only while the dashboard is
-    /// visible: hiding it stops the agent, so an unwatched dashboard costs the phone nothing.
+    /// The dashboard, made the first time it is asked for. The statistics agent on the phone runs only
+    /// while the dashboard can be seen: when its page is left or the window hidden the agent is
+    /// stopped, so an unwatched dashboard costs the phone nothing.
     /// </summary>
+    private DashboardWindow EnsureDashboard()
+    {
+        if (_dashboard is not null) return _dashboard;
+        var dashboard = _dashboard = new DashboardWindow();
+        dashboard.Attach(LiveSources(), ShowConcept);
+        async Task StartAgent()
+        {
+            if (_stats is null || _stats.Running || !dashboard.Showing) return;
+            var device = _supervisor?.Devices.FirstOrDefault(d => d.State == DeviceState.Device);
+            if (device is null) return;
+            _ = Task.Run(() => AskPhoneWhatItIs(device.Serial));
+            await _stats.StartAsync(device.Serial);
+            Log("dashboard shown: statistics agent started");
+        }
+        var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        refresh.Tick += async (_, _) =>
+        {
+            RefreshLinkText();
+            if (!IsOpen(_mirror)) dashboard.ClearFrameRate();
+            // A phone that was plugged in after the dashboard was opened gets its agent now.
+            try { await StartAgent(); } catch (Exception error) { Log($"dashboard: {error.Message}"); }
+        };
+        dashboard.ShowingChanged += async showing =>
+        {
+            try
+            {
+                if (showing) { refresh.Start(); await StartAgent(); }
+                else
+                {
+                    refresh.Stop();
+                    if (_stats is { Running: true }) { await _stats.StopAsync(); Log("dashboard hidden: statistics agent stopped"); }
+                }
+            }
+            catch (Exception error) { Log($"dashboard: {error.Message}"); }
+        };
+        return dashboard;
+    }
+
+    /// <summary>Opens the main window on the OS monitor's dashboard.</summary>
     public void ShowDashboard()
     {
-        if (_stats is null) { _tray?.Notify("The dashboard needs the phone-side packages, which were not found."); return; }
-        if (ReadyPhone() is not { } phone) return;
-        if (_dashboard is null)
-        {
-            _dashboard = new DashboardWindow();
-            _dashboard.Attach(LiveSources(), ShowConcept); // the laptop-side panel and the links to the concept pages
-            var refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            refresh.Tick += (_, _) => { RefreshLinkText(); if (!IsOpen(_mirror)) _dashboard.ClearFrameRate(); };
-            _dashboard.IsVisibleChanged += async (_, args) =>
-            {
-                try
-                {
-                    if ((bool)args.NewValue)
-                    {
-                        refresh.Start();
-                        var device = _supervisor!.Devices.FirstOrDefault(d => d.State == DeviceState.Device);
-                        if (device is not null) { await _stats.StartAsync(device.Serial); Log("dashboard shown: statistics agent started"); }
-                    }
-                    else
-                    {
-                        refresh.Stop();
-                        await _stats.StopAsync();
-                        Log("dashboard hidden: statistics agent stopped");
-                    }
-                }
-                catch (Exception error) { Log($"dashboard: {error.Message}"); }
-            };
-        }
-        _dashboard.Show();
-        if (_dashboard.WindowState == WindowState.Minimized) _dashboard.WindowState = WindowState.Normal;
-        _dashboard.Activate();
+        ShowShell("os", "dashboard");
         RefreshLinkText();
+    }
+
+    /// <summary>
+    /// Opens the one main window, on the page asked for. Everything that used to open a window of its
+    /// own (dashboard, live views, concept pages, status and log) now opens a page here.
+    /// </summary>
+    public void ShowShell(string page = "home", string? osTab = null)
+    {
+        _shell ??= new ShellWindow(new ShellServices
+        {
+            Settings = _settings,
+            OpenPhone = OpenPhone,
+            OpenPhoneCamera = OpenPhoneCamera,
+            UnlockPhone = UnlockPhone,
+            SetUpFingerprint = SetUpFingerprintUnlock,
+            TurnOffFingerprint = TurnOffFingerprintUnlock,
+            FingerprintIsSetUp = () => _vault is not null && (_supervisor?.Devices.Any(d => _vault.Has(Known(d.Serial))) ?? false),
+            SetSound = SetSound,
+            SetQuality = SetQuality,
+            ApplyToPhoneWindow = ApplySettings,
+            Phone = PhoneNow,
+            PhoneWindowOpen = () => IsOpen(_mirror),
+            NextStep = NextStep,
+            Send = () => _send,
+            Status = _status,
+            Dashboard = () => _supervisor is null ? null : EnsureDashboard(),
+            LiveViews = () => _supervisor is null ? null : _osLiveWindow ??= new OsLiveWindow(LiveSources(), ShowConcepts, path => OsReportGather.Save(LiveSources(), path)),
+        });
+        _shell.Navigate(page, osTab);
+        _shell.Show();
+        if (_shell.WindowState == WindowState.Minimized) _shell.WindowState = WindowState.Normal;
+        _shell.Activate();
+    }
+
+    /// <summary>The single next thing to do when no phone is ready; null when one is.</summary>
+    private string? NextStep()
+    {
+        var devices = _supervisor?.Devices ?? [];
+        if (_supervisor is null) return "The engine files are missing. The Connection page says how to get them.";
+        if (devices.Any(d => d.State == DeviceState.Device)) return null;
+        if (devices.Any(d => d.State == DeviceState.Unauthorized)) return "Tap Allow on the phone's USB debugging prompt.";
+        return _settings.WirelessAddress is null
+            ? "Plug the phone in with its cable. USB debugging must be switched on."
+            : "The phone was not found on Wi-Fi. Check that it is on the same network, or plug it in once.";
+    }
+
+    /// <summary>
+    /// Tells the user something: in the main window if it is in front of them, otherwise as a
+    /// notification from the tray icon. Never a pop-up that has to be dismissed.
+    /// </summary>
+    private void Tell(string message)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => Tell(message)); return; }
+        if (_shell is { IsVisible: true, WindowState: not WindowState.Minimized }) _shell.Say(message, problem: true);
+        else _tray?.Notify(message);
     }
 
     /// <summary>
@@ -786,7 +874,14 @@ public partial class App : System.Windows.Application, ITrayActions
         {
             switch (verb)
             {
-                case "show": ShowOsLive(); _osLiveWindow!.Show(argument); break;
+                case "show": ShowShell("os", argument); break;
+                case "page": ShowShell(argument, words.Length > 3 ? words[3] : null); Log($"test: page {argument}"); break;
+                case "fullview": _shell?.SetFullView(argument != "off"); break;
+                case "shellhide": _shell?.Hide(); Log("test: main window hidden"); break;
+                case "shellshot":
+                    if (_shell is { IsVisible: true }) { OsPreview.SaveWindow(_shell, lines[1]); Log("test: main window picture saved"); }
+                    else Log("test: the main window is not open");
+                    break;
                 case "send":
                     var priority = int.TryParse(argument, out var p) ? p : 1;
                     var refused = _send?.Enqueue(lines.Skip(1), priority) ?? ["no engine"];
@@ -796,7 +891,7 @@ public partial class App : System.Windows.Application, ITrayActions
                 case "buffers": if (_send is not null) _send.SemaphoreBuffers = argument == "semaphore"; Log($"test: stage buffers built from {argument}"); break;
                 case "cancel": _send?.CancelAll(); break;
                 case "clear": _send?.ClearFinished(); break;
-                case "kill": ShowOsLive(); _osLiveWindow!.Show("processes"); Log($"test: kill {argument}: {_osLiveWindow.KillAndWatch(argument)}"); break;
+                case "kill": ShowShell("os", "processes"); Log($"test: kill {argument}: {_osLiveWindow.KillAndWatch(argument)}"); break;
                 case "priority":
                     var child = _supervisor is null ? null : OsLive.ChildrenOf(_supervisor).FirstOrDefault(c => c.Name == argument);
                     var wanted = Enum.Parse<PhoneFusion.Core.Native.ProcessPriority>(words[3]);
@@ -813,7 +908,7 @@ public partial class App : System.Windows.Application, ITrayActions
                     break;
                 case "shot":
                     ShowOsLive();
-                    OsPreview.SaveWindow(_osLiveWindow!, lines[1]);
+                    OsPreview.SaveWindow(_shell!, lines[1]);
                     Log($"test: picture saved");
                     break;
                 default: Log($"test: unknown os command '{verb}'"); break;
@@ -822,27 +917,34 @@ public partial class App : System.Windows.Application, ITrayActions
         catch (Exception e) { Log($"test: os {verb} failed: {e.Message}"); }
     }
 
+    /// <summary>One finished file as a line of the event log: what arrived, how fast, and what the checksum said.</summary>
+    private static string DescribeSent(PhoneFusion.Transfer.Send.SendView item) => item.State switch
+    {
+        PhoneFusion.Transfer.Send.SendState.Done =>
+            $"{item.Name} delivered, {PhoneFusion.Core.Concepts.Figures.Bytes(item.Size)}" +
+            (item.Turnaround is { } turnaround ? $" in {turnaround:0.0} s" : "") +
+            (item.HashMatched == true ? ", SHA-256 matched" : item.HashMatched == false ? ", SHA-256 DID NOT MATCH" : ""),
+        PhoneFusion.Transfer.Send.SendState.Cancelled => $"{item.Name} cancelled",
+        _ => $"{item.Name} not sent: {PhoneFusion.Core.Concepts.Telemetry.Scrub(item.Error ?? "unknown reason")}",
+    };
+
     public void SendFiles()
     {
-        if (_send is null) { _tray?.Notify("Files cannot be sent: the engine files were not found."); return; }
+        if (_send is null) { Tell("Files cannot be sent: the engine files were not found."); return; }
         var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Send files to the phone" };
-        if (dialog.ShowDialog() != true) return;
-        var refused = _send.Enqueue(dialog.FileNames);
-        if (refused.Count > 0) _tray?.Notify("Not sent: " + string.Join("; ", refused));
-        ShowOsLive();
-        _osLiveWindow!.Show("scheduling");
+        ShowShell("send");
+        _shell!.ChooseFiles();
     }
 
-    public void ShowOsLive()
-    {
-        _osLiveWindow ??= new OsLiveWindow(LiveSources(), ShowConcepts, path => OsReportGather.Save(LiveSources(), path));
-        _osLiveWindow.Show();
-        if (_osLiveWindow.WindowState == WindowState.Minimized) _osLiveWindow.WindowState = WindowState.Normal;
-        _osLiveWindow.Activate();
-    }
+    /// <summary>Opens the main window on the OS monitor's live views, on the one last looked at.</summary>
+    public void ShowOsLive() => ShowShell("os", _osLiveWindow?.CurrentTab ?? "scheduling");
 
     private ConceptsWindow? _concepts;
 
+    /// <summary>
+    /// The concept pages, in a window of their own. They are not part of the main window and have no
+    /// menu entry: only the "--concepts" switch opens them.
+    /// </summary>
     public void ShowConcepts()
     {
         _concepts ??= new ConceptsWindow(_supervisor);
@@ -861,6 +963,36 @@ public partial class App : System.Windows.Application, ITrayActions
 
     private OsLive? _osLive;
 
+    // Short, dated lines for the dashboard's event log. They repeat what the log window is told, without
+    // the phone's serial number or address, because the dashboard is shown on a projector.
+    private readonly PhoneFusion.Core.Concepts.EventFeed _events = new();
+    private string? _phoneModel, _phoneAndroid, _phoneAskedFor;
+
+    /// <summary>
+    /// Asks the phone, once for each connection, what model it is and which Android it runs, for the
+    /// dashboard's status bar. Two property reads; nothing on the phone changes.
+    /// </summary>
+    private async Task AskPhoneWhatItIs(string serial)
+    {
+        if (_supervisor is null || _phoneAskedFor == serial) return;
+        _phoneAskedFor = serial;
+        try
+        {
+            var (code, output) = await _supervisor.Adb.ShellAsync(serial, "getprop ro.product.model; getprop ro.build.version.release", TimeSpan.FromSeconds(5));
+            var lines = output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (code == 0 && lines.Length >= 2) { _phoneModel = lines[0]; _phoneAndroid = lines[1]; }
+            else _phoneAskedFor = null;
+        }
+        catch (Exception) { _phoneAskedFor = null; /* asked again the next time the dashboard is shown */ }
+    }
+
+    private PhoneView? PhoneNow()
+    {
+        var device = _supervisor?.Devices.FirstOrDefault(d => d.State == DeviceState.Device);
+        if (device is null) return null;
+        return new PhoneView(_link?.Peer?.DeviceName ?? _phoneModel, _phoneAndroid, device.IsWireless ? "Wi-Fi" : "USB", _phoneScreenOn, _phoneLocked);
+    }
+
     /// <summary>
     /// Where the dashboard and the concepts window read their live figures. Each entry asks the running
     /// object at the moment of the call, so objects that appear later (the link, the dashboard) are picked up.
@@ -872,7 +1004,7 @@ public partial class App : System.Windows.Application, ITrayActions
         Journal = _supervisor?.Journal,
         AdbCommands = () => _supervisor is null ? null : (_supervisor.Adb.CommandsRun, _supervisor.Adb.CommandsTimedOut),
         EngineStartsHeldBack = () => _supervisor?.EngineStartsHeldBack,
-        LatestSample = () => _dashboard is { IsVisible: true } ? _dashboard.LastSample : null,
+        LatestSample = () => _dashboard is { Showing: true } ? _dashboard.LastSample : null,
         Link = () => _link,
         SwipeGestures = () => _settings.TouchpadSwipes ? _swipe?.Gestures : null,
         InCall = () => _calls?.InCall,
@@ -881,22 +1013,21 @@ public partial class App : System.Windows.Application, ITrayActions
         KillChild = name => _supervisor is not null && OsLive.Kill(_supervisor, name),
         Send = () => _send,
         SwipeQueueDepth = () => _settings.TouchpadSwipes ? _swipe?.QueueDepth : null,
-        OpenLiveView = tab => { ShowOsLive(); _osLiveWindow!.Show(tab); },
+        OpenLiveView = tab => ShowShell("os", tab),
+        Phone = PhoneNow,
+        Events = _events,
+        PingTouch = async () => _touch is { Ready: true } touch ? await touch.PingAsync().ConfigureAwait(false) : null,
     };
 
-    public void ShowStatus()
-    {
-        if (_status is null) return;
-        _status.Show();
-        if (_status.WindowState == WindowState.Minimized) _status.WindowState = WindowState.Normal;
-        _status.Activate();
-    }
+    /// <summary>Opens the main window on its Connection page: the status, what stands in the way, and the log.</summary>
+    public void ShowStatus() => ShowShell("connection");
 
     public async void Exit()
     {
         _hotkey?.Dispose();
         _clicks?.Dispose();
         _tray?.Dispose();
+        _secondStart?.Dispose();
         _send?.Dispose();
         if (_link is not null) await _link.DisposeAsync();
         if (_supervisor is not null) await _supervisor.DisposeAsync();

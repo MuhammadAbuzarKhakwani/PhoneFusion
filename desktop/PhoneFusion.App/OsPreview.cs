@@ -30,7 +30,8 @@ namespace PhoneFusion.App;
 public static class OsPreview
 {
     private const string Notice =
-        "Layout preview, not the product. Phone figures are sample values. The child processes are stand-ins started by this preview (cmd, findstr), not the engine or ADB. " +
+        "Layout preview, not the product. The phone's figures, the frame rate, the round trips and the events marked (sample) are sample values. " +
+        "The child processes are stand-ins started by this preview (cmd, findstr), not the engine or ADB. " +
         "Files 'sent' here go through the real scheduler, buffers and pool, but into a temporary folder on this computer at a limited speed, not to a phone.";
 
     public static bool Requested(string[] args) => args.Any(a => a == "--os-preview" || a.StartsWith("--os-preview-shots="));
@@ -52,7 +53,9 @@ public static class OsPreview
         var failing = new SupervisedProcess("sample-failing",
             () => new ProcessSpec(cmd, ["/c", "exit 3"]), job, ExitHandling.AlwaysRestart,
             new RestartPolicy { InitialDelay = TimeSpan.FromMilliseconds(200), MaxFailures = 3 });
-        SupervisedProcess[] children = [writer, echo, failing];
+        // A fourth that only waits, standing where the ADB server stands, so the system map can be drawn whole.
+        var server = new SupervisedProcess("sample-adb", () => new ProcessSpec(cmd, ["/c", "ping -n 100000 127.0.0.1 >nul"]), job);
+        SupervisedProcess[] children = [server, writer, echo, failing];
         foreach (var child in children) { journal.Watch(child); child.Start(); }
 
         var feed = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -68,7 +71,11 @@ public static class OsPreview
         var send = new PhoneFusion.Transfer.Send.SendEngine(new PreviewSink(Path.Combine(scratch, "phone")), "srtf");
         OsLiveWindow? osLive = null;
 
-        var sample = SampleFromPhone();
+        var sample = SampleFromPhone(0);
+        var second = 0;
+        var events = new PhoneFusion.Core.Concepts.EventFeed();
+        events.Add("session", "(sample) phone connected over USB");
+        events.Add("phone", "(sample) woke, unlocked");
         DashboardWindow? dashboard = null;
         ConceptsWindow? concepts = null;
         var live = new OsLive
@@ -82,6 +89,10 @@ public static class OsPreview
             Send = () => send,
             OpenLiveView = tab => { osLive?.Show(); osLive?.Show(tab); },
             PreviewNotice = Notice,
+            AdbServerName = "sample-adb",
+            Phone = () => new PhoneView("Sample phone", "15", "USB", true, false),
+            Events = events,
+            PingTouch = () => Task.FromResult<double?>(3.0 + second % 5 * 0.4),
         };
         osLive = new OsLiveWindow(live, () => concepts?.Show(), path => OsReportGather.Save(live, path));
         concepts = new ConceptsWindow(live);
@@ -90,9 +101,42 @@ public static class OsPreview
         dashboard.SetLink("Phone app: not connected (preview)");
         dashboard.Attach(live, id => { concepts.Show(); concepts.ShowConcept(id); });
 
+        // The phone's sample figures move a little every second, so the charts have a shape to check.
+        void NextSample()
+        {
+            second++;
+            sample = SampleFromPhone(second);
+            dashboard.Show(sample);
+            dashboard.SetFrameRate(55 + second % 6, second % 17 == 0 ? 2 : 0);
+        }
+        var phoneFeed = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        phoneFeed.Tick += (_, _) => { if (dashboard.Showing) NextSample(); };
+        phoneFeed.Start();
+
+        // The main window, with the same stand-ins. Its switches change nothing real: the settings are
+        // never saved, "start with Windows" writes under a key of the preview's own, and the shortcut
+        // goes into the preview's temporary folder.
+        var status = new MainWindow();
+        status.SetDeviceStatus("Connected over USB (sample)");
+        status.AddLog("preview", "(sample) this is where the app's own log lines appear");
+        ShellWindow? shell = null;
+        ShellWindow MakeShell() => shell ??= new ShellWindow(new ShellServices
+        {
+            Settings = new Settings { NeverSave = true },
+            Phone = live.Phone,
+            Send = () => send,
+            Status = status,
+            Dashboard = () => dashboard,
+            LiveViews = () => osLive,
+            Autostart = new PhoneFusion.Core.Setup.Autostart(@"Software\PhoneFusion\PreviewOnly"),
+            Shortcut = new PhoneFusion.Core.Setup.DesktopShortcut(Path.Combine(scratch, "desktop")),
+            PreviewNotice = Notice,
+        });
+
         async Task Finish()
         {
             feed.Stop();
+            phoneFeed.Stop();
             foreach (var child in children) await child.DisposeAsync();
             job.Dispose();
             send.Dispose();
@@ -107,11 +151,28 @@ public static class OsPreview
             {
                 if (!dashboard.IsVisible && !concepts.IsVisible && !osLive.IsVisible) _ = Finish();
             }
-            osLive.Show();
+            // "--only-dashboard" leaves the other two windows closed; "--offscreen" keeps the dashboard off
+            // the screen and out of the taskbar, for measuring what it costs without covering anyone's work.
+            if (args.Contains("--shell"))
+            {
+                // The main window alone; the other three are its pages and are never shown as windows.
+                var main = MakeShell();
+                main.IsVisibleChanged += (_, _) => { if (!main.IsVisible) _ = Finish(); };
+                main.Show();
+                return;
+            }
+            var alone = args.Contains("--only-dashboard");
+            if (args.Contains("--offscreen"))
+            {
+                dashboard.WindowStartupLocation = WindowStartupLocation.Manual;
+                dashboard.Left = -30000; dashboard.Top = 0;
+                dashboard.ShowActivated = false; dashboard.ShowInTaskbar = false;
+            }
+            if (!alone) osLive.Show();
             osLive.IsVisibleChanged += EndWhenBothHidden;
             dashboard.Show();
             dashboard.Show(sample);
-            concepts.Show();
+            if (!alone) concepts.Show();
             dashboard.IsVisibleChanged += EndWhenBothHidden;
             concepts.IsVisibleChanged += EndWhenBothHidden;
             return;
@@ -122,6 +183,12 @@ public static class OsPreview
             try
             {
                 Directory.CreateDirectory(shots);
+                if (args.Contains("--only-shell"))
+                {
+                    await ShellShots(MakeShell(), dashboard, NextSample, send, scratch, shots);
+                    await Finish();
+                    return;
+                }
                 // Off the screen and never activated: drawing the pictures must not take the focus from
                 // whatever the user is doing.
                 foreach (var window in new Window[] { dashboard, concepts, osLive })
@@ -130,17 +197,32 @@ public static class OsPreview
                     window.Left = -30000; window.Top = 0;
                     window.ShowActivated = false; window.ShowInTaskbar = false;
                 }
-                dashboard.Width = 1100; dashboard.Height = 800;
+                dashboard.Width = 1616; dashboard.Height = 939; // a 1600 by 900 picture inside the window's frame
                 concepts.Width = 1180; concepts.Height = 800;
                 dashboard.Show();
                 dashboard.Show(sample);
                 concepts.Show();
-                await Task.Delay(3500); // long enough for the stand-ins to write, fail and be restarted
-                dashboard.Show(sample);
-                await Task.Delay(1200);
-                // The window as it opens (with the banner), then the whole page however long it is.
+                // Two minutes of sample readings at once, so the charts are full when the picture is taken.
+                for (var i = 0; i < 100; i++) { NextSample(); dashboard.RefreshNow(); }
+                await Task.Delay(4500); // long enough for the stand-ins to write, fail and be restarted
+                dashboard.RefreshNow();
+                await Task.Delay(300);
                 Save((FrameworkElement)dashboard.Content, dashboard.Background, Path.Combine(shots, "dashboard-window.png"));
-                Save((FrameworkElement)((System.Windows.Controls.ScrollViewer)dashboard.Content).Content, dashboard.Background, Path.Combine(shots, "dashboard-page.png"));
+                // The same at a laptop's size and at a projector's.
+                foreach (var (w, h, name) in new[] { (1296, 759, "dashboard-1280x720.png"), (1936, 1119, "dashboard-1920x1080.png"), (1116, 679, "dashboard-smallest.png") })
+                {
+                    dashboard.Width = w; dashboard.Height = h;
+                    await Task.Delay(1300);
+                    Save((FrameworkElement)dashboard.Content, dashboard.Background, Path.Combine(shots, name));
+                }
+                dashboard.Width = 1616; dashboard.Height = 939;
+                if (args.Contains("--only-dashboard"))
+                {
+                    // The dashboard alone, while three generated files really move through the engine.
+                    await DashboardSending(dashboard, send, scratch, shots);
+                    await Finish();
+                    return;
+                }
                 // The live views first, so that the concept pages drawn after them have transfers to report.
                 await LiveShots(osLive, send, scratch, shots);
                 var entries = concepts.ConceptList;
@@ -153,6 +235,9 @@ public static class OsPreview
                     Save(concepts.Body, (System.Windows.Media.Brush)concepts.FindResource("Surface"), Path.Combine(shots, name + ".png"));
                 }
                 File.WriteAllText(Path.Combine(shots, "os-report-preview.html"), PhoneFusion.Core.Concepts.OsReport.Build(OsReportGather.Read(live)));
+                // Last, because the main window takes the other windows' content for its pages.
+                foreach (var window in new Window[] { dashboard, concepts, osLive }) window.Hide();
+                await ShellShots(MakeShell(), dashboard, NextSample, send, scratch, shots);
             }
             catch (Exception e)
             {
@@ -209,12 +294,73 @@ public static class OsPreview
         if (Window.GetWindow(osLive) is not null && System.Windows.Application.Current.Windows.OfType<DashboardWindow>().FirstOrDefault() is { } board)
         {
             await Task.Delay(1100);
-            Save((FrameworkElement)((System.Windows.Controls.ScrollViewer)board.Content).Content, board.Background, Path.Combine(shots, "dashboard-page-sending.png"));
+            Save((FrameworkElement)board.Content, board.Background, Path.Combine(shots, "dashboard-sending.png"));
         }
         for (var i = 0; i < 200 && !send.Snapshot().Items.All(x => x.Finished); i++) await Task.Delay(100);
         osLive.Show("processes"); await Task.Delay(800);
         osLive.KillAndWatch("sample-writer"); await Task.Delay(2500); Shot("live-4-processes-recovery");
         osLive.ShowTourStep(0); await Task.Delay(500); Shot("live-5-tour");
+    }
+
+    /// <summary>One picture of every page of the main window, drawn off the screen.</summary>
+    private static async Task ShellShots(ShellWindow shell, DashboardWindow dashboard, Action nextSample, PhoneFusion.Transfer.Send.SendEngine send, string scratch, string shots)
+    {
+        string Make(string name, int bytes)
+        {
+            var data = new byte[bytes];
+            new Random(bytes).NextBytes(data);
+            var path = Path.Combine(scratch, "shell-" + name);
+            File.WriteAllBytes(path, data);
+            return path;
+        }
+        shell.WindowStartupLocation = WindowStartupLocation.Manual;
+        shell.Left = -30000; shell.Top = 0;
+        shell.ShowActivated = false; shell.ShowInTaskbar = false;
+        shell.Width = 1500; shell.Height = 900;
+        shell.Show();
+        async Task Shot(string page, string? tab, string name, int wait = 900)
+        {
+            shell.Navigate(page, tab);
+            await Task.Delay(wait);
+            Save((FrameworkElement)shell.Content, shell.Background, Path.Combine(shots, name + ".png"));
+        }
+        send.ClearFinished();
+        await Shot("home", null, "shell-1-home");
+        await Shot("os", "dashboard", "shell-3-os-dashboard-idle", 600);
+        for (var i = 0; i < 100; i++) { nextSample(); dashboard.RefreshNow(); }
+        await Shot("os", "dashboard", "shell-3-os-dashboard-idle", 1500);
+        shell.AddFiles([Make("film.mp4", 9_000_000)]);
+        await Task.Delay(1500);
+        shell.AddFiles([Make("slides.pdf", 2_500_000), Make("song.mp3", 3_000_000), Make("notes.txt", 400_000)]);
+        await Shot("os", "dashboard", "shell-3-os-dashboard-sending", 1300);
+        await Shot("send", null, "shell-2-send-files", 700);
+        await Shot("os", "scheduling", "shell-4-os-scheduling", 900);
+        await Shot("os", "parallel", "shell-5-os-parallel", 1200);
+        await Shot("os", "deadlock", "shell-6-os-deadlock");
+        await Shot("os", "processes", "shell-7-os-processes", 1300);
+        await Shot("connection", null, "shell-9-connection");
+        await Shot("settings", null, "shell-10-settings");
+        for (var i = 0; i < 200 && !send.Snapshot().Items.All(x => x.Finished); i++) await Task.Delay(100);
+    }
+
+    private static async Task DashboardSending(DashboardWindow dashboard, PhoneFusion.Transfer.Send.SendEngine send, string scratch, string shots)
+    {
+        string Make(string name, int bytes)
+        {
+            var data = new byte[bytes];
+            new Random(bytes).NextBytes(data);
+            var path = Path.Combine(scratch, name);
+            File.WriteAllBytes(path, data);
+            return path;
+        }
+        send.Enqueue([Make("film.mp4", 9_000_000)]);
+        await Task.Delay(1800);
+        send.Enqueue([Make("slides.pdf", 2_500_000), Make("song.mp3", 3_000_000), Make("notes.txt", 400_000)]);
+        await Task.Delay(1500);
+        Save((FrameworkElement)dashboard.Content, dashboard.Background, Path.Combine(shots, "dashboard-sending.png"));
+        for (var i = 0; i < 200 && !send.Snapshot().Items.All(x => x.Finished); i++) await Task.Delay(100);
+        await Task.Delay(1500);
+        Save((FrameworkElement)dashboard.Content, dashboard.Background, Path.Combine(shots, "dashboard-sent.png"));
     }
 
     /// <summary>Draws a window's content, as it is now, into a PNG file.</summary>
@@ -246,16 +392,18 @@ public static class OsPreview
     }
 
     /// <summary>Sample values for the phone's panels. Not measurements.</summary>
-    private static StatsSample SampleFromPhone()
+    private static StatsSample SampleFromPhone(int second)
     {
+        // The same figures every run: a slow wave, so a chart drawn from them has a shape.
+        float Wave(int core) => (float)(12 * Math.Sin((second + core * 7) / 9.0) + 5 * Math.Sin((second + core * 3) / 2.3));
         var sample = new StatsSample
         {
-            TakenAtMs = 1000, MemTotalKb = 7_600_000, MemFreeKb = 900_000, MemCachedKb = 2_700_000, SwapUsedKb = 600_000,
+            TakenAtMs = 1000 + (ulong)second * 1000, MemTotalKb = 7_600_000, MemFreeKb = 900_000, MemCachedKb = 2_700_000, SwapUsedKb = 600_000,
             PressureCpuAvg10 = -1, PressureMemoryAvg10 = -1, PressureIoAvg10 = -1,
-            BatteryPercent = 80, BatteryTempC = 30, NetRxBytes = 0, NetTxBytes = 0,
+            BatteryPercent = 80, BatteryTempC = 30, NetRxBytes = (ulong)second * 42_000, NetTxBytes = (ulong)second * 9_000,
         };
         float[] busy = [30, 25, 20, 20, 15, 10, 45, 40];
-        for (var i = 0; i < busy.Length; i++) sample.Cores.Add(new CpuCore { Index = (uint)i, BusyPercent = busy[i], FrequencyKhz = i < 6 ? 1_800_000u : 2_400_000u });
+        for (var i = 0; i < busy.Length; i++) sample.Cores.Add(new CpuCore { Index = (uint)i, BusyPercent = Math.Clamp(busy[i] + Wave(i), 1, 100), FrequencyKhz = i < 6 ? 1_800_000u : 2_400_000u });
         (string Name, string Group, float Cpu, int Nice, int Priority)[] processes =
         [
             ("sample.app.on.screen", "top-app", 40, -10, 10), ("sample.video.encoder", "foreground", 25, -2, 18),

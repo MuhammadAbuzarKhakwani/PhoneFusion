@@ -54,6 +54,22 @@ public sealed class OsLiveWindow : Window
     private int _tourStep = -1;
 
     public string CurrentTab => _tab;
+    /// <summary>Everything the window shows, so the main window can show it as a page.</summary>
+    public FrameworkElement Root { get; private set; } = null!;
+    /// <summary>Raised when another of the four views is shown (by its button, a test or the guided tour).</summary>
+    public event Action<string>? TabChanged;
+    private C.Panel? _ownTabs;
+    private readonly List<UIElement> _notAsPage = [];
+    /// <summary>
+    /// For when this is shown as a page of the main window: hides its own four tab buttons (the main
+    /// window supplies the tabs) and the two buttons that lead to the concept pages and the guided
+    /// tour, which the main window does not offer. "Save OS report" stays.
+    /// </summary>
+    public void HideOwnTabs()
+    {
+        if (_ownTabs is not null) _ownTabs.Visibility = Visibility.Collapsed;
+        foreach (var element in _notAsPage) element.Visibility = Visibility.Collapsed;
+    }
     /// <summary>The scrolling page of the tab that is showing; the preview draws it into a picture.</summary>
     public FrameworkElement PageContent => (FrameworkElement)((C.ScrollViewer)_page.Content).Content;
 
@@ -84,8 +100,8 @@ public sealed class OsLiveWindow : Window
 
         var strip = new C.DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var right = new C.StackPanel { Orientation = C.Orientation.Horizontal };
-        right.Children.Add(Button("Guided tour", (_, _) => StartTour()));
-        right.Children.Add(Button("Concept pages", (_, _) => _showConcepts()));
+        _notAsPage.Add(right.Children[right.Children.Add(Button("Guided tour", (_, _) => StartTour()))]);
+        _notAsPage.Add(right.Children[right.Children.Add(Button("Concept pages", (_, _) => _showConcepts()))]);
         right.Children.Add(Button("Save OS report…", (_, _) => SaveReport()));
         C.DockPanel.SetDock(right, C.Dock.Right);
         strip.Children.Add(right);
@@ -99,6 +115,7 @@ public sealed class OsLiveWindow : Window
             left.Children.Add(tab);
         }
         strip.Children.Add(left);
+        _ownTabs = left;
         C.DockPanel.SetDock(strip, C.Dock.Top);
         root.Children.Add(strip);
 
@@ -113,9 +130,11 @@ public sealed class OsLiveWindow : Window
         card.SetResourceReference(C.Border.BorderBrushProperty, "Border");
         root.Children.Add(card);
         Content = root;
+        Root = root;
 
         _timer.Tick += (_, _) => _refresh?.Invoke();
-        IsVisibleChanged += (_, e) => { if ((bool)e.NewValue) _timer.Start(); else _timer.Stop(); };
+        // Asked of the content, not the window, so the timer also stops when this is a hidden page of the main window.
+        root.IsVisibleChanged += (_, e) => { if ((bool)e.NewValue) _timer.Start(); else _timer.Stop(); };
         Show("scheduling");
     }
 
@@ -124,6 +143,7 @@ public sealed class OsLiveWindow : Window
     {
         if (Array.IndexOf(Tabs, tab) < 0) tab = "scheduling";
         _tab = tab;
+        TabChanged?.Invoke(tab);
         for (var i = 0; i < Tabs.Length; i++) _tabButtons[i].IsChecked = Tabs[i] == tab;
         _refresh = null;
         var panel = new C.StackPanel { Margin = new Thickness(24, 18, 24, 22) };
@@ -212,7 +232,7 @@ public sealed class OsLiveWindow : Window
         bar.Children.Add(Button("Add files…", (_, _) =>
         {
             var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Send files to the phone" };
-            if (dialog.ShowDialog(this) == true) AddFiles(dialog.FileNames);
+            if (dialog.ShowDialog(Window.GetWindow(Root) ?? this) == true) AddFiles(dialog.FileNames);
         }, primary: true));
         bar.Children.Add(new C.TextBlock { Text = "Policy", FontSize = Body, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0) });
         var policyBox = Choice(SendPolicies.All.Select(p => p.Label), SendPolicies.All.ToList().FindIndex(p => p.Key == engine.PolicyKey), 210);
@@ -944,7 +964,7 @@ public sealed class OsLiveWindow : Window
     private void SaveReport()
     {
         var dialog = new Microsoft.Win32.SaveFileDialog { Title = "Save the OS report", Filter = "HTML page (*.html)|*.html", FileName = $"PhoneFusion-OS-report-{DateTime.Now:yyyy-MM-dd-HHmm}.html" };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(Window.GetWindow(Root) ?? this) != true) return;
         var problem = _saveReport(dialog.FileName);
         if (problem is not null) { System.Windows.MessageBox.Show(this, "The report could not be saved: " + problem, "PhoneFusion"); return; }
         try { Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true }); }

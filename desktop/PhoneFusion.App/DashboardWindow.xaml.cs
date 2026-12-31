@@ -1,314 +1,258 @@
 ﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Shapes;
-using PhoneFusion.Core.Concepts;
+using System.Windows.Threading;
 using PhoneFusion.Protocol.V1;
-// Windows Forms (referenced for the tray icon) has types with the same names; these are the WPF ones.
-using Brush = System.Windows.Media.Brush;
-using Color = System.Windows.Media.Color;
-using ColorConverter = System.Windows.Media.ColorConverter;
-using Point = System.Windows.Point;
 
 namespace PhoneFusion.App;
 
 /// <summary>
-/// The live dashboard (F17). It only displays: samples arrive from the statistics agent (OS2) and
-/// frame-rate figures from the engine's log. Closing it hides it, and the app stops the agent while
-/// it is hidden so the phone pays nothing for a dashboard nobody is looking at.
+/// The live dashboard (F17): one window that shows what the system is doing, as an operating system
+/// would describe it. It only monitors. A click on a panel opens the matching live view, where there is one.
 ///
-/// Below the phone's figures it shows the laptop's side of the session: PhoneFusion's own child
-/// processes, read from the supervisor and from Windows. Panels that rest on an operating-system
-/// concept carry a link to the page of the concepts window that explains it and names the lab it
-/// matches. The links are footnotes; nothing on the dashboard is there to stand for a lab.
+/// Where the figures come from:
+///   - the phone's (processor, memory, battery, processes) from the statistics agent, which runs on the
+///     phone only while this window is visible, so an unwatched dashboard costs the phone nothing;
+///   - the laptop's (children, pipes, threads, the file queue, buffers, locks) from the running objects
+///     through <see cref="OsLive"/>, read by two timers: once a second for everything, and four times a
+///     second for the transfer panels and the pipe marks, only while something is moving.
+/// Nothing is drawn that was not read; a panel with nothing to report says that it is idle.
+///
+/// It is laid out for 1600 by 900 and scaled as a whole to the window, so the same picture fills a
+/// projector and fits a laptop. It is dark only (see <see cref="Con"/>).
 /// </summary>
 public partial class DashboardWindow : Window
 {
-    private const int History = 60;
-    private readonly List<double> _cpuHistory = [];
-    private StatsSample? _previous;
-    private double _hoverX = -1;
+    private const double DesignWidth = 1600, DesignHeight = 900;
 
-    public sealed record CoreRow(string Name, double BarWidth, string Figure, string Tip);
-    public sealed record ProcessRow(string Name, uint Pid, float CpuPercent, ulong MemoryMb, string State, int Priority, int Nice, string Group);
+    private readonly DashState _state = new();
+    private readonly HostSampler _sampler = new();
+    private readonly DispatcherTimer _slow = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _fast = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly List<FrameworkElement> _all = [];
+    private readonly List<ConsolePanel> _phonePanels = [], _transferPanels = [];
+    private readonly StatusBar _status = new() { Height = 54 };
+    private SystemMapPanel? _map;
+    private readonly PipeMarks _marks = new();
+    private long _phoneDrawnAt;
+    private SchedulerPanel? _scheduler;
+    private readonly TextBlock _previewText = new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = Con.Ink };
+    private readonly Border _previewBanner;
+    private bool _wasBusy;
 
-    private OsLive? _live;
-    private Action<string>? _openConcept;
-    private readonly System.Windows.Threading.DispatcherTimer _laptopRefresh = new() { Interval = TimeSpan.FromSeconds(1) };
-    private IReadOnlyList<GroupShare> _groups = [];
+    /// <summary>True while the dashboard can be seen, in its own window or as a page of the main one.</summary>
+    public bool Showing => Host.IsVisible;
+    /// <summary>Raised when the dashboard comes into view or leaves it. The app starts and stops the phone's agent on it.</summary>
+    public event Action<bool>? ShowingChanged;
+    /// <summary>The whole picture, so the main window can show it as a page.</summary>
+    public FrameworkElement View => Host;
 
     /// <summary>The newest sample shown; the concepts window reads the same one, so the two always agree.</summary>
-    public StatsSample? LastSample => _previous;
+    public StatsSample? LastSample => _state.Sample;
 
     public DashboardWindow()
     {
         InitializeComponent();
-        ApplyTheme();
-        _laptopRefresh.Tick += (_, _) => ShowLaptopSide();
-        IsVisibleChanged += (_, e) => { if ((bool)e.NewValue && _live is not null) { ShowLaptopSide(); _laptopRefresh.Start(); } else _laptopRefresh.Stop(); };
-    }
-
-    /// <summary>
-    /// Connects the laptop-side panel to the running supervisor and the concept links to the concepts
-    /// window. Until this is called the panel stays hidden and the links do nothing.
-    /// </summary>
-    public void Attach(OsLive live, Action<string> openConcept)
-    {
-        _live = live;
-        _openConcept = openConcept;
-        PreviewBanner.Visibility = live.PreviewNotice is null ? Visibility.Collapsed : Visibility.Visible;
-        PreviewText.Text = live.PreviewNotice ?? "";
-        LaptopCard.Visibility = Visibility.Visible;
-        OsCard.Visibility = Visibility.Visible;
-        ShowLaptopSide();
-        if (IsVisible) _laptopRefresh.Start();
-    }
-
-    private void OnConceptLink(object sender, RoutedEventArgs e)
-    {
-        if (sender is System.Windows.Documents.Hyperlink { Tag: string id }) _openConcept?.Invoke(id);
-    }
-
-    /// <summary>
-    /// Six tiles, each one figure read this second and a line of context, two of them with a meter.
-    /// They are the way in to the live views: the dashboard stays a monitor, the detail is one click away.
-    /// </summary>
-    private UIElement OsStrip(OsLive live)
-    {
-        var grid = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
-        void Tile(string label, string value, string note, string tab, double? fill = null)
+        _previewBanner = new Border
         {
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = (Brush)FindResource("Ink2") });
-            stack.Children.Add(new TextBlock { Text = value, FontSize = 22, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 0, 2), TextTrimming = TextTrimming.CharacterEllipsis });
-            if (fill is { } part)
+            Child = _previewText, Visibility = Visibility.Collapsed, BorderBrush = Con.Warn, BorderThickness = new Thickness(1),
+            Background = Con.Surface, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(8, 8, 8, 0),
+        };
+        Build();
+        _slow.Tick += (_, _) => TickSlow();
+        _fast.Tick += (_, _) => TickFast();
+        // "Visible" is asked of the picture, not of this window: the main window shows the same picture
+        // as one of its pages, and there it is visible only while that page is the one in front.
+        Host.IsVisibleChanged += (_, e) =>
+        {
+            ShowingChanged?.Invoke((bool)e.NewValue);
+            if ((bool)e.NewValue) { _sampler.Start(); TickSlow(); _slow.Start(); _fast.Start(); }
+            else
             {
-                // A meter: how much of a fixed capacity is in use. The track is the same hue, lighter.
-                var track = new Grid { Height = 6, Margin = new Thickness(0, 2, 0, 5) };
-                track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = (Brush)FindResource("Track") });
-                track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Clamp(part, 0, 1), GridUnitType.Star) });
-                track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - Math.Clamp(part, 0, 1), GridUnitType.Star) });
-                Grid.SetColumnSpan(track.Children[0], 2);
-                if (part > 0) track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = (Brush)FindResource("Series1") });
-                stack.Children.Add(track);
+                // Hidden: nothing is read and nothing is drawn. The agent on the phone is stopped by the
+                // app at the same moment, so the phone's figures are forgotten and not shown stale later.
+                _slow.Stop(); _fast.Stop(); _sampler.Stop();
+                _state.ForgetPhone();
             }
-            stack.Children.Add(new TextBlock { Text = note, FontSize = 12, Foreground = (Brush)FindResource("Ink2"), TextWrapping = TextWrapping.Wrap });
-            var tile = new Border
+        };
+    }
+
+    /// <summary>
+    /// Connects the panels to the running app. A click on a panel opens the matching live view; no
+    /// panel leads to a concept page (the second argument is kept for callers and is not used).
+    /// </summary>
+    public void Attach(OsLive live, Action<string>? openConcept = null)
+    {
+        _state.Live = live;
+        _sampler.PingTouch = live.PingTouch;
+        _previewBanner.Visibility = live.PreviewNotice is null ? Visibility.Collapsed : Visibility.Visible;
+        _previewText.Text = live.PreviewNotice is null ? "" : "SAMPLE DATA. " + live.PreviewNotice;
+        if (Showing) TickSlow();
+    }
+
+    private void Build()
+    {
+        T Add<T>(T panel, Grid grid, int row, int column, string? live = null, string hint = "") where T : FrameworkElement
+        {
+            if (panel is ConsolePanel console)
             {
-                Child = stack, Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 8, 0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
-                BorderBrush = (Brush)FindResource("Grid"), Background = (Brush)FindResource("Page"), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "Open the live view",
-            };
-            tile.MouseLeftButtonUp += (_, _) => live.OpenLiveView?.Invoke(tab);
-            grid.Children.Add(tile);
+                console.State = _state;
+                if (live is not null) console.Open = () => _state.Live.OpenLiveView?.Invoke(live);
+                if (hint.Length > 0) console.ToolTip = "Click to open " + hint;
+            }
+            Grid.SetRow(panel, row); Grid.SetColumn(panel, column);
+            grid.Children.Add(panel);
+            _all.Add(panel);
+            return panel;
         }
-
-        var children = live.Children();
-        var journal = live.Journal;
-        Tile("Child processes", $"{children.Count(c => c.ProcessId is not null)} running",
-            journal is null ? "" : $"{journal.Starts} started, {journal.Restarts} restarted, {journal.UnexpectedExits} ended unexpectedly", "processes");
-
-        var threads = Core.Native.ThreadList.Current();
-        var sending = threads.Count(t => t.Name.StartsWith("transfer-", StringComparison.Ordinal));
-        Tile("Threads in PhoneFusion", $"{threads.Count}", sending == 0 ? "none sending files at the moment" : $"{sending} of them sending files", "parallel");
-
-        if (live.Send() is { } engine)
+        static Grid Rows(params double[] stars)
         {
-            var s = engine.Snapshot();
-            var waiting = s.Items.Count(i => i.State is Transfer.Send.SendState.Queued or Transfer.Send.SendState.Paused);
-            var onLink = s.Items.FirstOrDefault(i => i.Id == s.OnLink)?.Name;
-            var delivered = s.Delivered;
-            Tile($"File queue, {s.PolicyName}", onLink is not null ? "sending" : waiting > 0 ? "waiting" : "idle",
-                (onLink is not null || waiting > 0 ? $"{waiting} waiting behind it; " : "") + (delivered.Count == 0 ? "no file delivered yet in this run" : $"{delivered.Count} delivered, average wait {delivered.Average(i => i.Waiting!.Value):0.00} s"), "scheduling");
-
-            var capacity = s.Open.Count * Transfer.Send.SendEngine.StageCapacity * 2;
-            var depth = s.Open.Sum(o => o.ReadToHash + o.HashToSend);
-            Tile("Bounded buffers, chunks", capacity == 0 ? "empty" : $"{depth} / {capacity}", $"{s.Buffers.ProducerWaits:N0} times a reader was made to wait", "parallel", capacity == 0 ? 0 : depth / (double)capacity);
-            Tile("Buffer pool, blocks in use", $"{s.Pool.InUse} / {s.Pool.Buffers}", $"most at once {s.Pool.Peak}; rented {s.Pool.Rents:N0} times", "parallel", s.Pool.InUse / (double)s.Pool.Buffers);
-            var graph = engine.Locks.Snapshot();
-            Tile("Ranked locks", $"{graph.Locks.Sum(l => l.Acquisitions):N0} taken", $"{graph.Locks.Sum(l => l.Contended):N0} waits, {engine.Locks.OrderRefusals} refused, {engine.Locks.DeadlocksDetected} cycles", "deadlock");
+            var grid = new Grid();
+            foreach (var star in stars) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(star, GridUnitType.Star) });
+            return grid;
         }
-        return grid;
+
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(124) });
+        Root.Children.Add(_previewBanner);
+        _status.State = _state;
+        Grid.SetRow(_status, 1);
+        Root.Children.Add(_status);
+        _all.Add(_status);
+
+        var body = new Grid { Margin = new Thickness(4, 4, 4, 0) };
+        foreach (var star in new[] { 0.245, 0.49, 0.265 }) body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(star, GridUnitType.Star) });
+        Grid.SetRow(body, 2);
+        Root.Children.Add(body);
+
+        // Left: the phone, as its kernel reports it.
+        var left = Rows(2.3, 1.42, 2.3);
+        body.Children.Add(left);
+        // The three phone panels lead nowhere: there is no live view of the phone beyond this one.
+        _phonePanels.Add(Add(new PhoneCpuPanel { Idea = "KERNEL INTERFACE", Title = "Phone processor", Source = "/proc/stat · 1 s" }, left, 0, 0));
+        _phonePanels.Add(Add(new PhoneMemoryPanel { Idea = "MEMORY", Title = "Phone memory and vitals", Source = "/proc/meminfo" }, left, 1, 0));
+        _phonePanels.Add(Add(new PhoneProcessesPanel { Idea = "CPU SCHEDULING", Title = "Phone processes", Source = "/proc/<pid>" }, left, 2, 0));
+
+        // Centre: the architecture, then the transfer path.
+        var centre = Rows(2.55, 1.2, 1.3);
+        Grid.SetColumn(centre, 1);
+        body.Children.Add(centre);
+        _map = Add(new SystemMapPanel { Idea = "PROCESSES · IPC / PIPES", Title = "System map", Source = "supervisor · pipe counters" }, centre, 0, 0, live: "processes", hint: "the live view: processes");
+        _marks.Map = _map; _marks.State = _state;
+        centre.Children.Add(_marks);
+        _scheduler = Add(new SchedulerPanel { Idea = "SCHEDULER", Title = "File queue on the link" }, centre, 1, 0, live: "scheduling", hint: "the live view: scheduling");
+        var lower = new Grid();
+        foreach (var star in new[] { 1.3, 0.72, 1.0 }) lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(star, GridUnitType.Star) });
+        Grid.SetRow(lower, 2);
+        centre.Children.Add(lower);
+        var buffers = Add(new BuffersPanel { Idea = "SYNCHRONISATION", Title = "Bounded buffers", Source = "per file" }, lower, 0, 0, live: "parallel", hint: "the live view: in parallel");
+        var pool = Add(new PoolPanel { Idea = "MEMORY", Title = "Buffer pool" }, lower, 0, 1, live: "parallel", hint: "the live view: in parallel");
+        var locks = Add(new LocksPanel { Idea = "DEADLOCK", Title = "Ranked locks" }, lower, 0, 2, live: "deadlock", hint: "the live view: deadlock");
+        _transferPanels.AddRange([_scheduler, buffers, pool, locks]);
+
+        // Right: the laptop's side of the session.
+        var right = Rows(2.0, 1.55, 1.9);
+        Grid.SetColumn(right, 2);
+        body.Children.Add(right);
+        Add(new ChildrenPanel { Idea = "PROCESS CONTROL", Title = "Child processes", Source = "Windows · 1 s" }, right, 0, 0, live: "processes", hint: "the live view: processes");
+        Add(new ThreadsPanel { Idea = "THREADS", Title = "Inside PhoneFusion", Source = "Windows · 2 s" }, right, 1, 0, live: "parallel", hint: "the live view: in parallel");
+        Add(new LinkPanel { Idea = "LIVENESS", Title = "Link and mirror", Source = "last 120 s" }, right, 2, 0);
+
+        var events = new Grid { Margin = new Thickness(4, 0, 4, 4) };
+        Grid.SetRow(events, 3);
+        Root.Children.Add(events);
+        Add(new EventsPanel { Idea = "EVENTS", Title = "What happened, newest first", Source = "supervisor journal · session" }, events, 0, 0, live: "processes", hint: "the live view: processes");
     }
 
-    private void ShowLaptopSide()
+    /// <summary>
+    /// Scales the whole picture to the window. The layout itself adapts to the window's shape (the
+    /// columns are shares of the width); the scale only makes everything larger on a large screen and
+    /// smaller in a small window, down to a floor below which text would be too small to read.
+    /// </summary>
+    private void OnHostResized(object sender, SizeChangedEventArgs e)
     {
-        if (_live is null) return;
-        OsStripHost.Content = OsStrip(_live);
-        var children = _live.Children();
-        ChildrenHost.Content = OsViews.ChildrenTable(this, children, withPipes: true);
-        JobText.Text = OsViews.JobText(_live.Job());
-        if (_live.Journal is { } journal)
+        double w = Host.ActualWidth, h = Host.ActualHeight;
+        if (w < 50 || h < 50) return;
+        var scale = Math.Clamp(Math.Min(w / DesignWidth, h / DesignHeight), 0.72, 2.5);
+        Root.LayoutTransform = new ScaleTransform(scale, scale);
+        Root.Width = w / scale;
+        Root.Height = h / scale;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        Con.PixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Con.PixelsPerDip = newDpi.PixelsPerDip;
+        Con.ForgetText();
+        foreach (var element in _all) element.InvalidateVisual();
+    }
+
+    private void TickSlow()
+    {
+        _state.ReadSlow(_sampler.Latest);
+        _sampler.Watch(_state.ProcessIds());
+        if (_scheduler is not null && _state.Send is { } send) _scheduler.Source = "policy: " + send.PolicyName;
+        // The phone's panels are redrawn when a reading arrives. Here they are only redrawn if none has
+        // for a while, so that they can say so, and not a second time each second for nothing.
+        var phoneIsCurrent = Environment.TickCount64 - _phoneDrawnAt < 1500;
+        foreach (var element in _all)
+            if (!phoneIsCurrent || element is not ConsolePanel panel || !_phonePanels.Contains(panel)) element.InvalidateVisual();
+        _marks.InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Four times a second, and only for what is moving: the transfer panels while a file is in
+    /// progress (and once more after the last one finishes, to show the end state), and the map while
+    /// bytes are passing through a pipe. With nothing moving this does nothing at all.
+    /// </summary>
+    private void TickFast()
+    {
+        if (_state.SendBusy || _wasBusy)
         {
-            var latest = journal.Recent.LastOrDefault(ev => ev.Kind is Core.Supervision.ProcessEventKind.Exited or Core.Supervision.ProcessEventKind.GaveUp);
-            EventsText.Text = $"Children this run: {journal.Starts} started, {journal.UnexpectedExits} ended unexpectedly, {journal.Restarts} restarts scheduled." +
-                              (latest is null ? "" : $" Latest: {latest.Name}, {latest.Describe()}, at {latest.At:HH:mm:ss}.");
+            _state.ReadSend();
+            foreach (var panel in _transferPanels) panel.InvalidateVisual();
         }
-        else EventsText.Text = "";
+        _wasBusy = _state.SendBusy;
+        if (_state.AnyPipeMoving) { _state.Phase++; _marks.InvalidateVisual(); }
     }
 
-    private void OnGroupChartResized(object sender, SizeChangedEventArgs e)
+    /// <summary>The phone's name as the control link reported it; used until the app says more.</summary>
+    public void SetDevice(string name) => _state.FallbackDeviceName = name;
+
+    /// <summary>Kept for callers; the link's state is read from the link itself every second.</summary>
+    public void SetLink(string text) { }
+
+    public void SetFrameRate(int fps, int skipped) => _state.TakeFrameRate(fps, skipped);
+
+    public void ClearFrameRate() => _state.ClearFrameRate();
+
+    /// <summary>One reading from the phone's agent: the three phone panels are redrawn from it.</summary>
+    public void Show(StatsSample sample)
     {
-        if (e.WidthChanged) DrawGroups();
+        if (!Showing) return; // a reading that was on its way when the window was hidden
+        _state.Take(sample);
+        _phoneDrawnAt = Environment.TickCount64;
+        foreach (var panel in _phonePanels) panel.InvalidateVisual();
     }
 
-    private void DrawGroups()
+    /// <summary>For the layout preview's pictures: one round of both timers now.</summary>
+    internal void RefreshNow()
     {
-        if (_groups.Count == 0) { GroupChartHost.Content = null; return; }
-        GroupChartHost.Content = OsViews.GroupChart(this, _groups, Math.Max(360, Math.Min(760, GroupChartHost.ActualWidth)));
+        _sampler.Watch(_state.ProcessIds());
+        TickSlow();
+        TickFast();
     }
 
-    /// <summary>Dark mode uses the palette's own dark steps, chosen for the dark surface, not an inverted light theme.</summary>
-    private void ApplyTheme()
-    {
-        Theme.Apply(this);
-    }
-
-    public void SetDevice(string name) => DeviceText.Text = name;
-    public void SetLink(string text) => LinkText.Text = text;
-
-    public void SetFrameRate(int fps, int skipped)
-    {
-        FpsValue.Text = $"{fps} fps";
-        FpsNote.Text = skipped == 0 ? "no frames skipped" : $"{skipped} frames skipped this second";
-    }
-
-    public void ClearFrameRate()
-    {
-        FpsValue.Text = "–";
-        FpsNote.Text = "phone window closed";
-    }
-
-    public void Show(StatsSample s)
-    {
-        // Headline numbers
-        BatteryValue.Text = $"{s.BatteryPercent}%";
-        BatteryNote.Text = $"{s.BatteryTempC:0.0} °C";
-
-        var overall = s.Cores.Count == 0 ? 0 : s.Cores.Average(c => c.BusyPercent);
-        CpuValue.Text = $"{overall:0}%";
-        CpuNote.Text = $"{s.Cores.Count} cores";
-
-        var total = Math.Max(1UL, s.MemTotalKb);
-        var free = Math.Min(s.MemFreeKb, total);
-        var cached = Math.Min(s.MemCachedKb, total - free);
-        var used = total - free - cached;
-        MemoryValue.Text = $"{used * 100 / total}%";
-        MemoryNote.Text = $"{used / 1024:N0} of {total / 1024:N0} MB";
-
-        if (_previous is { } p && s.TakenAtMs > p.TakenAtMs)
-        {
-            var seconds = (s.TakenAtMs - p.TakenAtMs) / 1000.0;
-            var down = (s.NetRxBytes - Math.Min(p.NetRxBytes, s.NetRxBytes)) / seconds;
-            var up = (s.NetTxBytes - Math.Min(p.NetTxBytes, s.NetTxBytes)) / seconds;
-            NetValue.Text = Rate(down);
-            NetNote.Text = $"down; {Rate(up)} up";
-        }
-        _previous = s;
-
-        // Each core: a meter on a track of the same hue
-        CoreList.ItemsSource = s.Cores.Select(c => new CoreRow(
-            $"Core {c.Index}", Math.Max(0, Math.Min(100, c.BusyPercent)) / 100 * Math.Max(40, CoreList.ActualWidth - 164),
-            $"{c.BusyPercent,3:0}%   {c.FrequencyKhz / 1000:N0} MHz",
-            $"Core {c.Index}: {c.BusyPercent:0.0}% busy at {c.FrequencyKhz / 1000:N0} MHz")).ToList();
-
-        // Memory split
-        MemoryTitle.Text = $"Memory ({total / 1024:N0} MB)";
-        MemUsedCol.Width = new GridLength(Math.Max(1, used), GridUnitType.Star);
-        MemCachedCol.Width = new GridLength(Math.Max(1, cached), GridUnitType.Star);
-        MemFreeCol.Width = new GridLength(Math.Max(1, free), GridUnitType.Star);
-        MemUsedText.Text = $"In use by apps  {used / 1024:N0} MB";
-        MemCachedText.Text = $"Cached files  {cached / 1024:N0} MB";
-        MemFreeText.Text = $"Free  {free / 1024:N0} MB";
-        SwapText.Text = $"Swapped out to compressed memory: {s.SwapUsedKb / 1024:N0} MB";
-
-        // A negative value means the phone's kernel refused the agent that file; never show that as zero.
-        static string Pressure(float value) => value < 0 ? "not allowed" : $"{value:0.0}%";
-        PressureCpu.Text = Pressure(s.PressureCpuAvg10);
-        PressureMemory.Text = Pressure(s.PressureMemoryAvg10);
-        PressureIo.Text = Pressure(s.PressureIoAvg10);
-        PressureNote.Visibility = s.PressureCpuAvg10 < 0 && s.PressureMemoryAvg10 < 0 && s.PressureIoAvg10 < 0
-            ? Visibility.Visible : Visibility.Collapsed;
-
-        // Process table: keep the row the user selected, if it is still there
-        var selected = (ProcessGrid.SelectedItem as ProcessRow)?.Pid;
-        var rows = s.Processes.Select(x => new ProcessRow(x.Name, x.Pid, x.CpuPercent, x.RssKb / 1024, x.State, x.Priority, x.Nice, x.SchedulingGroup)).ToList();
-        ProcessGrid.ItemsSource = rows;
-        if (selected is not null) ProcessGrid.SelectedItem = rows.FirstOrDefault(r => r.Pid == selected);
-        ProcessTitle.Text = $"Busiest processes ({rows.Count} shown)";
-        GroupTitle.Text = $"Processor time by Android scheduling group (the {rows.Count} busiest processes, % of one core)";
-        _groups = SchedulingGroups.Summarise(s.Processes);
-        DrawGroups();
-
-        _cpuHistory.Add(overall);
-        if (_cpuHistory.Count > History) _cpuHistory.RemoveAt(0);
-        DrawChart();
-    }
-
-    private static string Rate(double bytesPerSecond) => bytesPerSecond switch
-    {
-        >= 1e6 => $"{bytesPerSecond / 1e6:0.0} MB/s",
-        >= 1e3 => $"{bytesPerSecond / 1e3:0} KB/s",
-        _ => $"{bytesPerSecond:0} B/s",
-    };
-
-    // ---- line chart: one series, 0 to 100 %, newest sample at the right edge ----
-
-    private void OnChartResized(object sender, SizeChangedEventArgs e) => DrawChart();
-
-    private void DrawChart()
-    {
-        double w = ChartCanvas.ActualWidth, h = ChartCanvas.ActualHeight;
-        if (w < 10 || h < 10) return;
-        ChartCanvas.Children.Clear();
-        AxisCanvas.Children.Clear();
-        var ink2 = (Brush)FindResource("Ink2");
-
-        foreach (var tick in new[] { 0, 50, 100 })
-        {
-            var y = h - 1 - tick / 100.0 * (h - 10);
-            ChartCanvas.Children.Add(new Line
-            {
-                X1 = 0, X2 = w, Y1 = y, Y2 = y, StrokeThickness = 1,
-                Stroke = (Brush)FindResource(tick == 0 ? "Axis" : "Grid"),
-            });
-            var label = new TextBlock { Text = tick.ToString(), FontSize = 11, Foreground = ink2, Width = 28, TextAlignment = TextAlignment.Right };
-            Canvas.SetTop(label, y - 8);
-            AxisCanvas.Children.Add(label);
-        }
-        if (_cpuHistory.Count < 2) return;
-
-        var step = w / (History - 1);
-        Point At(int i) => new(w - (_cpuHistory.Count - 1 - i) * step, h - 1 - Math.Clamp(_cpuHistory[i], 0, 100) / 100.0 * (h - 10));
-        var line = new Polyline { Stroke = (Brush)FindResource("Series1"), StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
-        for (var i = 0; i < _cpuHistory.Count; i++) line.Points.Add(At(i));
-        ChartCanvas.Children.Add(line);
-
-        if (_hoverX < 0) return;
-        var index = Math.Clamp(_cpuHistory.Count - 1 - (int)Math.Round((w - _hoverX) / step), 0, _cpuHistory.Count - 1);
-        var point = At(index);
-        ChartCanvas.Children.Add(new Line { X1 = point.X, X2 = point.X, Y1 = 0, Y2 = h, Stroke = (Brush)FindResource("Axis"), StrokeThickness = 1 });
-        var dot = new Ellipse { Width = 9, Height = 9, Fill = (Brush)FindResource("Series1"), Stroke = (Brush)FindResource("Surface"), StrokeThickness = 2 };
-        Canvas.SetLeft(dot, point.X - 4.5);
-        Canvas.SetTop(dot, point.Y - 4.5);
-        ChartCanvas.Children.Add(dot);
-        var ago = _cpuHistory.Count - 1 - index;
-        ChartHoverText.Text = $"{_cpuHistory[index]:0.0}% in use, {(ago == 0 ? "now" : $"{ago} s ago")}";
-    }
-
-    private void OnChartHover(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        _hoverX = e.GetPosition(ChartCanvas).X;
-        DrawChart();
-    }
-
-    private void OnChartLeave(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        _hoverX = -1;
-        ChartHoverText.Text = "Point at the chart to read a value";
-        DrawChart();
-    }
+    internal void StartSampling() => _sampler.Start();
 
     protected override void OnClosing(CancelEventArgs e)
     {

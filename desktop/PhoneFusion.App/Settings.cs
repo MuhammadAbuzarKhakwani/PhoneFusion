@@ -58,8 +58,13 @@ public sealed class Settings
         return new Settings();
     }
 
+    /// <summary>Set by the layout preview, whose switches must never change the real settings file.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeverSave { get; set; }
+
     public void Save()
     {
+        if (NeverSave) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);

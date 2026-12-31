@@ -13,6 +13,14 @@ namespace PhoneFusion.App;
 /// come and go (no link before a phone is found, no dashboard until it is opened), and the preview
 /// used for checking the layout can supply stand-ins without the windows knowing the difference.
 /// </summary>
+/// <summary>
+/// The phone as the status bar names it. It carries the model and how it is attached, and on purpose
+/// neither the serial number nor a network address: the dashboard is shown on a projector.
+/// </summary>
+/// <param name="Transport">"USB" or "Wi-Fi".</param>
+/// <param name="Android">The Android version the phone reports, if it has been asked.</param>
+public sealed record PhoneView(string? Model, string? Android, string Transport, bool? Awake, bool? Locked);
+
 public sealed class OsLive
 {
     /// <summary>The supervised children: the ADB server first, then every engine, agent and injector.</summary>
@@ -40,6 +48,18 @@ public sealed class OsLive
     public Func<int?> SwipeQueueDepth { get; init; } = () => null;
     /// <summary>Opens the live views on one tab ("scheduling", "parallel", "deadlock", "processes").</summary>
     public Action<string>? OpenLiveView { get; init; }
+
+    /// <summary>The name of the child that is the ADB server. The layout preview has a stand-in with another name.</summary>
+    public string AdbServerName { get; init; } = "adb";
+    /// <summary>What is known about the attached phone and how it is attached; null when there is none.</summary>
+    public Func<PhoneView?> Phone { get; init; } = () => null;
+    /// <summary>Session events that are not a child starting or ending (phone woke, moved to Wi-Fi, file delivered).</summary>
+    public PhoneFusion.Core.Concepts.EventFeed? Events { get; init; }
+    /// <summary>
+    /// Times one command to the touch injector on the phone and its answer, in milliseconds; null if the
+    /// injector is not running or did not answer. Awaited off the window's thread.
+    /// </summary>
+    public Func<Task<double?>>? PingTouch { get; init; }
 
     /// <summary>
     /// Set only by the layout preview. Shown at the top of both windows so that a screenshot of the

@@ -44,7 +44,9 @@ public partial class ConceptsWindow : Window
         InitializeComponent();
         _live = live;
         _refresh.Tick += (_, _) => _onTick?.Invoke();
-        IsVisibleChanged += (_, e) => { if ((bool)e.NewValue) _refresh.Start(); else _refresh.Stop(); };
+        // Asked of the content, not the window, so the timer also stops when this is a hidden page of the main window.
+        Root = (FrameworkElement)Content;
+        Root.IsVisibleChanged += (_, e) => { if ((bool)e.NewValue) _refresh.Start(); else _refresh.Stop(); };
 
         var entries = new List<Entry> { new(Overview, "Overview: every lab, and where it appears", "Start here") };
         entries.AddRange(OsCatalogue.All.Select(c => new Entry(c.Id, c.Title, $"{c.StatusLabel} · {c.LabLabel}")));
@@ -52,6 +54,9 @@ public partial class ConceptsWindow : Window
         ShowPreviewNotice();
         ConceptList.SelectedIndex = 0;
     }
+
+    /// <summary>Everything the window shows, so the main window can show it as a page.</summary>
+    public FrameworkElement Root { get; }
 
     /// <summary>Gives the window fuller sources once the app has them (the link, the agent's samples). Redraws the open page.</summary>
     public void Use(OsLive live)
