@@ -1,0 +1,771 @@
+{
+  "_readme": [
+    "Every screenshot the deck uses, and the numbered callouts drawn on it. build-deck.js and crop-assets.py both read this file.",
+    "Each entry has 'use': candidates in order of preference. The first candidate that can be used wins.",
+    "A candidate can be used when: its file exists; 'reviewed' is true if it lives in assets/app/ (someone has looked at it:",
+    "no phone home screen, notifications, location, serial numbers or addresses); and it has callouts, or 'plain' is true.",
+    "'crop_px': [left, top, right, bottom] in pixels of the source image; crop-assets.py writes the crop to assets/crops/.",
+    "A callout: 'n' number, 'px': [x, y, width, height] in pixels of the image as shown (after the crop), 'side': where the",
+    "number sits (t, b, l, r), 'shift': 0..1 along that side, 'label': what the region is, 'idea': the OS idea it shows.",
+    "'theme': light or dark (the card drawn behind the image). 'planned': the key shown on the placeholder until an image is usable.",
+    "'dot_px': [x, y] puts a callout's number at that point of the image (no leader line), for dense screenshots.",
+    "'note' says why a candidate is or is not in use."
+  ],
+  "scheduling": {
+    "use": [
+      {
+        "file": "assets/app/03-os-scheduling.png",
+        "reviewed": false,
+        "theme": "dark",
+        "callouts": [],
+        "note": "Looked at on 31 December: no personal information, but this capture shows a run with no pre-emption, so the older run (recorded in compat/devices.md) is used."
+      },
+      {
+        "file": "assets/phone/A-srtf-done.png",
+        "crop_px": [
+          22,
+          352,
+          1452,
+          765
+        ],
+        "theme": "light",
+        "callouts": [
+          {
+            "n": 1,
+            "px": [
+              10,
+              27,
+              371,
+              59
+            ],
+            "side": "t",
+            "shift": 0.5,
+            "label": "A 24 MB file is on the link",
+            "idea": "the running process"
+          },
+          {
+            "n": 2,
+            "px": [
+              378,
+              0,
+              96,
+              26
+            ],
+            "side": "t",
+            "label": "3 small files arrive: pre-empted",
+            "idea": "pre-emption at a chunk boundary"
+          },
+          {
+            "n": 3,
+            "px": [
+              383,
+              27,
+              447,
+              59
+            ],
+            "side": "t",
+            "shift": 0.55,
+            "label": "20 KB, then 600 KB, then 2 MB",
+            "idea": "shortest remaining time first"
+          },
+          {
+            "n": 4,
+            "px": [
+              831,
+              27,
+              590,
+              59
+            ],
+            "side": "t",
+            "shift": 0.5,
+            "label": "The large file resumes",
+            "idea": "context switch back"
+          },
+          {
+            "n": 5,
+            "px": [
+              428,
+              183,
+              286,
+              186
+            ],
+            "side": "r",
+            "label": "Response, waiting, turnaround per file",
+            "idea": "measured, not calculated"
+          },
+          {
+            "n": 6,
+            "px": [
+              8,
+              386,
+              1345,
+              26
+            ],
+            "side": "r",
+            "label": "Averages: 1.26 s, 3.49 s, 0.55 s",
+            "idea": "waiting, turnaround, response"
+          }
+        ]
+      }
+    ]
+  },
+  "parallel-pipeline": {
+    "use": [
+      {
+        "file": "assets/app/04-os-parallel.png",
+        "reviewed": false,
+        "theme": "dark",
+        "callouts": [],
+        "note": "Looked at on 31 December: no file was in progress when it was taken, so nothing is blocked. The older capture is used."
+      },
+      {
+        "file": "assets/phone/A-parallel-running.png",
+        "crop_px": [
+          22,
+          270,
+          1380,
+          344
+        ],
+        "theme": "light",
+        "callouts": [
+          {
+            "n": 1,
+            "px": [
+              248,
+              2,
+              187,
+              63
+            ],
+            "side": "t",
+            "label": "Reader thread, blocked: buffer full",
+            "idea": "back-pressure"
+          },
+          {
+            "n": 2,
+            "px": [
+              468,
+              12,
+              65,
+              43
+            ],
+            "side": "t",
+            "label": "Bounded buffer, 2 chunks, full",
+            "idea": "producer-consumer"
+          },
+          {
+            "n": 3,
+            "px": [
+              568,
+              2,
+              187,
+              63
+            ],
+            "side": "t",
+            "label": "Hash thread, also blocked",
+            "idea": "consumer, then producer"
+          },
+          {
+            "n": 4,
+            "px": [
+              1110,
+              18,
+              240,
+              34
+            ],
+            "side": "t",
+            "label": "The file's own child process",
+            "idea": "one process per file"
+          }
+        ]
+      }
+    ]
+  },
+  "parallel-counts": {
+    "use": [
+      {
+        "file": "assets/phone/A-parallel-running.png",
+        "crop_px": [
+          22,
+          570,
+          1000,
+          866
+        ],
+        "theme": "light",
+        "callouts": [
+          {
+            "n": 5,
+            "px": [
+              6,
+              73,
+              648,
+              28
+            ],
+            "side": "r",
+            "label": "Producer blocked 104 times so far",
+            "idea": "bounded buffer at work"
+          },
+          {
+            "n": 6,
+            "px": [
+              4,
+              224,
+              880,
+              40
+            ],
+            "side": "r",
+            "label": "29 fixed blocks, 7 in use, 0 waits",
+            "idea": "fixed-size allocation"
+          }
+        ]
+      }
+    ]
+  },
+  "recovery": {
+    "use": [
+      {
+        "file": "assets/app/06-os-processes.png",
+        "reviewed": false,
+        "theme": "dark",
+        "callouts": [],
+        "note": "Looked at on 31 December: no restart had happened in that run, so there is no recovery record to show. The older capture is used."
+      },
+      {
+        "file": "assets/phone/H-processes-recovery.png",
+        "crop_px": [
+          22,
+          700,
+          870,
+          928
+        ],
+        "theme": "light",
+        "callouts": [
+          {
+            "n": 1,
+            "px": [
+              4,
+              80,
+              826,
+              27
+            ],
+            "side": "r",
+            "label": "The mirror process is ended",
+            "idea": "kill by PID"
+          },
+          {
+            "n": 2,
+            "px": [
+              4,
+              119,
+              826,
+              27
+            ],
+            "side": "r",
+            "label": "Exit code 1 collected",
+            "idea": "wait and exit status"
+          },
+          {
+            "n": 3,
+            "px": [
+              4,
+              158,
+              826,
+              27
+            ],
+            "side": "r",
+            "label": "Back-off of 250 ms chosen",
+            "idea": "restart policy"
+          },
+          {
+            "n": 4,
+            "px": [
+              4,
+              197,
+              826,
+              27
+            ],
+            "side": "r",
+            "label": "New process, new PID",
+            "idea": "recovered"
+          }
+        ]
+      }
+    ]
+  },
+  "overview": {
+    "planned": [
+      {
+        "label": "Phone: load per core, memory, battery",
+        "idea": "kernel interface (/proc)"
+      },
+      {
+        "label": "Child processes, restarts, exit codes",
+        "idea": "process management"
+      },
+      {
+        "label": "File queue and the policy in use",
+        "idea": "CPU scheduling"
+      },
+      {
+        "label": "Bounded buffers and the buffer pool",
+        "idea": "synchronisation, memory"
+      },
+      {
+        "label": "Ranked locks: refused, cycles",
+        "idea": "deadlock prevention"
+      },
+      {
+        "label": "Phone processes by scheduling group",
+        "idea": "the phone's own scheduler"
+      }
+    ],
+    "use": [
+      {
+        "file": "assets/app/01-home-live.png",
+        "reviewed": true,
+        "theme": "dark",
+        "note": "Looked at on 31 December: phone model name, package names and PIDs only.",
+        "callouts": [
+          {
+            "n": 1,
+            "px": [
+              8,
+              128,
+              402,
+              284
+            ],
+            "dot_px": [
+              386,
+              142
+            ],
+            "label": "Phone: load on each core",
+            "idea": "kernel interface: /proc/stat"
+          },
+          {
+            "n": 2,
+            "px": [
+              420,
+              128,
+              810,
+              384
+            ],
+            "dot_px": [
+              1206,
+              142
+            ],
+            "label": "System map: parent, children, pipes",
+            "idea": "processes and IPC"
+          },
+          {
+            "n": 3,
+            "px": [
+              1240,
+              128,
+              434,
+              274
+            ],
+            "dot_px": [
+              1650,
+              142
+            ],
+            "label": "Child processes: PID, state, restarts",
+            "idea": "process management"
+          },
+          {
+            "n": 4,
+            "px": [
+              420,
+              520,
+              810,
+              174
+            ],
+            "dot_px": [
+              1206,
+              534
+            ],
+            "label": "File queue on the link",
+            "idea": "CPU scheduling"
+          },
+          {
+            "n": 5,
+            "px": [
+              420,
+              703,
+              542,
+              190
+            ],
+            "dot_px": [
+              938,
+              717
+            ],
+            "label": "Bounded buffers; pool of 29 blocks",
+            "idea": "synchronisation, memory"
+          },
+          {
+            "n": 6,
+            "px": [
+              968,
+              703,
+              262,
+              190
+            ],
+            "dot_px": [
+              1206,
+              717
+            ],
+            "label": "Ranked locks: refused, cycles",
+            "idea": "deadlock prevention"
+          },
+          {
+            "n": 7,
+            "px": [
+              8,
+              606,
+              402,
+              287
+            ],
+            "dot_px": [
+              386,
+              620
+            ],
+            "label": "Phone processes by scheduling group",
+            "idea": "the phone's own scheduler"
+          },
+          {
+            "n": 8,
+            "px": [
+              1240,
+              410,
+              434,
+              483
+            ],
+            "dot_px": [
+              1650,
+              424
+            ],
+            "label": "Threads; heartbeats; round trips",
+            "idea": "threads, failure detection"
+          }
+        ]
+      }
+    ]
+  },
+  "closeup-1": {
+    "planned": [
+      {
+        "label": "Close-up of the system map",
+        "idea": "processes and IPC"
+      }
+    ],
+    "use": [
+      {
+        "file": "assets/app/01-home-live.png",
+        "reviewed": true,
+        "theme": "dark",
+        "crop_px": [
+          420,
+          128,
+          1230,
+          512
+        ],
+        "callouts": [
+          {
+            "n": 1,
+            "px": [
+              20,
+              61,
+              140,
+              286
+            ],
+            "dot_px": [
+              90,
+              255
+            ],
+            "label": "The parent: PhoneFusion",
+            "idea": "PID, threads, children"
+          },
+          {
+            "n": 2,
+            "px": [
+              162,
+              62,
+              126,
+              232
+            ],
+            "side": "t",
+            "shift": 0.96,
+            "label": "Pipes, with their bytes counted",
+            "idea": "anonymous pipes: stdin, stdout"
+          },
+          {
+            "n": 3,
+            "px": [
+              289,
+              62,
+              157,
+              235
+            ],
+            "side": "t",
+            "shift": 0.6,
+            "label": "Child processes, each with its PID",
+            "idea": "all inside one job object"
+          },
+          {
+            "n": 4,
+            "px": [
+              516,
+              168,
+              78,
+              76
+            ],
+            "side": "t",
+            "label": "The link, with its round trip",
+            "idea": "measured every second"
+          },
+          {
+            "n": 5,
+            "px": [
+              652,
+              64,
+              142,
+              284
+            ],
+            "side": "r",
+            "label": "Phone side, run by app_process",
+            "idea": "the shell user"
+          },
+          {
+            "n": 6,
+            "px": [
+              160,
+              302,
+              318,
+              36
+            ],
+            "side": "r",
+            "label": "Control socket: heartbeat every 2 s",
+            "idea": "failure shows as silence"
+          }
+        ]
+      }
+    ]
+  },
+  "closeup-2": {
+    "planned": [
+      {
+        "label": "Close-up of the file queue, buffers, pool and locks",
+        "idea": "scheduling, synchronisation, memory, deadlock"
+      }
+    ],
+    "use": [
+      {
+        "file": "assets/app/01-home-live.png",
+        "reviewed": true,
+        "theme": "dark",
+        "crop_px": [
+          420,
+          520,
+          1230,
+          896
+        ],
+        "callouts": [
+          {
+            "n": 1,
+            "px": [
+              4,
+              28,
+              802,
+              48
+            ],
+            "side": "r",
+            "label": "The file on the link, and those waiting",
+            "idea": "the ready queue"
+          },
+          {
+            "n": 2,
+            "px": [
+              78,
+              80,
+              726,
+              34
+            ],
+            "side": "b",
+            "shift": 0.25,
+            "label": "The last 30 seconds on the link",
+            "idea": "a live Gantt chart"
+          },
+          {
+            "n": 3,
+            "px": [
+              4,
+              149,
+              716,
+              20
+            ],
+            "side": "r",
+            "label": "Waiting, turnaround, response",
+            "idea": "measured per file"
+          },
+          {
+            "n": 4,
+            "px": [
+              2,
+              185,
+              340,
+              188
+            ],
+            "dot_px": [
+              170,
+              270
+            ],
+            "label": "Bounded buffers: who had to wait",
+            "idea": "producer-consumer"
+          },
+          {
+            "n": 5,
+            "px": [
+              354,
+              185,
+              184,
+              188
+            ],
+            "dot_px": [
+              446,
+              306
+            ],
+            "label": "The pool: 29 blocks, peak, waits",
+            "idea": "fixed-size allocation"
+          },
+          {
+            "n": 6,
+            "px": [
+              548,
+              185,
+              260,
+              188
+            ],
+            "dot_px": [
+              678,
+              300
+            ],
+            "label": "Two ranked locks: refused, cycles",
+            "idea": "deadlock prevention"
+          }
+        ]
+      }
+    ]
+  },
+  "one-interface": {
+    "planned": [
+      {
+        "label": "The app's window with its pages",
+        "idea": "one interface"
+      }
+    ],
+    "use": [
+      {
+        "file": "assets/app/11-monitor-inside-window.png",
+        "reviewed": true,
+        "theme": "light",
+        "note": "Looked at on 31 December: phone model name, package names and PIDs only.",
+        "callouts": [
+          {
+            "n": 1,
+            "px": [
+              12,
+              90,
+              220,
+              48
+            ],
+            "side": "l",
+            "label": "Home: open the phone, unlock, camera",
+            "idea": "mouse, keyboard, two-finger swipes"
+          },
+          {
+            "n": 2,
+            "px": [
+              12,
+              145,
+              220,
+              48
+            ],
+            "side": "l",
+            "label": "Send files",
+            "idea": "a scheduled queue; SHA-256 per file"
+          },
+          {
+            "n": 3,
+            "px": [
+              12,
+              199,
+              220,
+              50
+            ],
+            "side": "l",
+            "label": "OS monitor",
+            "idea": "the operating-system views, live"
+          },
+          {
+            "n": 4,
+            "px": [
+              12,
+              255,
+              220,
+              48
+            ],
+            "side": "l",
+            "label": "Connection",
+            "idea": "cable once, then Wi-Fi; activity log"
+          },
+          {
+            "n": 5,
+            "px": [
+              12,
+              310,
+              220,
+              48
+            ],
+            "side": "l",
+            "label": "Settings",
+            "idea": "fingerprint unlock, order of sending"
+          },
+          {
+            "n": 6,
+            "px": [
+              270,
+              96,
+              620,
+              48
+            ],
+            "side": "r",
+            "label": "The monitor's five live views",
+            "idea": "scheduling, parallel, deadlock, processes"
+          },
+          {
+            "n": 7,
+            "px": [
+              1484,
+              17,
+              162,
+              50
+            ],
+            "side": "l",
+            "label": "Open phone",
+            "idea": "the phone's screen, in its own window"
+          },
+          {
+            "n": 8,
+            "px": [
+              275,
+              26,
+              815,
+              34
+            ],
+            "side": "r",
+            "label": "Which phone, over which link",
+            "idea": "always visible"
+          }
+        ]
+      }
+    ]
+  }
+}

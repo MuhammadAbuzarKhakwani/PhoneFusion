@@ -1,17 +1,18 @@
 # Builds the deck and exports it to PDF (and, with -Images, one PNG per slide into _render\).
-#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Images] [-DashboardFrom <folder>]
+#   powershell -ExecutionPolicy Bypass -File build.ps1 [-Images] [-ScreenshotsFrom <folder>]
 # Needs Node.js. The PDF and the images need PowerPoint; without it only the .pptx is written.
-# -DashboardFrom copies the screenshots found in that folder into assets\dashboard\ first.
-param([switch]$Images, [string]$DashboardFrom)
+# -ScreenshotsFrom copies the PNG/JPEG files found in that folder into assets\app\. A copied file is
+# only used once screenshots.json marks it "reviewed": true and gives it callouts (see that file).
+param([switch]$Images, [string]$ScreenshotsFrom)
 
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $here
 
-if ($DashboardFrom -and (Test-Path $DashboardFrom)) {
-    New-Item -ItemType Directory -Force "$here\assets\dashboard" | Out-Null
-    Get-ChildItem $DashboardFrom -File | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' } |
-        ForEach-Object { Copy-Item $_.FullName "$here\assets\dashboard\" -Force }
+if ($ScreenshotsFrom -and (Test-Path $ScreenshotsFrom)) {
+    New-Item -ItemType Directory -Force "$here\assets\app" | Out-Null
+    Get-ChildItem $ScreenshotsFrom -File | Where-Object { $_.Extension -match '^\.(png|jpe?g)$' } |
+        ForEach-Object { Copy-Item $_.FullName "$here\assets\app\" -Force }
 }
 
 if (-not $env:NODE_PATH -and -not (Test-Path "$here\node_modules\pptxgenjs")) { npm install --no-audit --no-fund }

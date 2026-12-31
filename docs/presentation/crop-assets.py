@@ -1,22 +1,38 @@
-﻿"""Crops the regions of the app's own screenshots that the deck uses.
-Usage: python crop-assets.py <folder with the source screenshots> <assets folder>
-The crops are kept in assets/, so this only needs running again if the screenshots are retaken."""
-import sys, os
-from PIL import Image
+﻿"""Makes the crops named in screenshots.json (every candidate with a 'crop_px') into assets/crops/.
+Usage: python crop-assets.py        (run from anywhere; build-deck.js also runs it)
+Needs Pillow. A candidate whose source file is missing is skipped."""
+import json, os, sys
 
-CROPS = {
-    # output name: (source file, left, top, right, bottom)
-    "gantt-srtf.png": ("A-srtf-done.png", 22, 352, 1452, 516),
-    "pipeline-blocked.png": ("A-parallel-running.png", 22, 262, 1380, 344),
-    "pool-row.png": ("A-parallel-running.png", 22, 768, 1000, 866),
-}
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-def main(src, out):
-    os.makedirs(out, exist_ok=True)
-    for name, (source, l, t, r, b) in CROPS.items():
-        im = Image.open(os.path.join(src, source)).convert("RGB").crop((l, t, r, b))
-        im.save(os.path.join(out, name), optimize=True)
-        print(name, im.size)
+
+def crop_name(shot_id, source):
+    return "%s--%s.png" % (shot_id, os.path.splitext(os.path.basename(source))[0])
+
+
+def main():
+    try:
+        from PIL import Image
+    except ImportError:
+        print("Pillow is not installed: no crops made")
+        return 0
+    with open(os.path.join(HERE, "screenshots.json"), encoding="utf-8") as f:
+        shots = json.load(f)
+    out_dir = os.path.join(HERE, "assets", "crops")
+    os.makedirs(out_dir, exist_ok=True)
+    for shot_id, shot in shots.items():
+        if shot_id.startswith("_"):
+            continue
+        for cand in shot.get("use", []):
+            box = cand.get("crop_px")
+            src = os.path.join(HERE, cand["file"])
+            if not box or not os.path.exists(src):
+                continue
+            out = os.path.join(out_dir, crop_name(shot_id, cand["file"]))
+            Image.open(src).convert("RGB").crop(tuple(box)).save(out, optimize=True)
+            print("cropped", os.path.relpath(out, HERE))
+    return 0
+
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    sys.exit(main())
