@@ -249,7 +249,7 @@ function key(s, res, x, y, w, o = {}) {
 // Title, the one point (read aloud, it explains the slide), and at most three short lines to add.
 const TALK = {
 	"Title": ["PhoneFusion", "This app lets you use an Android phone from a Windows laptop.",
-		["Introduce the three presenters.", "We will show what it does, how it is built, and real numbers."],
+		["Introduce the four presenters.", "We will show what it does, how it is built, and real numbers."],
 		"What is it? One window on the laptop. You open the phone, click and type on it, and send files to it. Why is it an operating systems project? Because the app starts helper programs, lets them talk, and starts them again if they stop."],
 	"The problem and the idea": ["The problem and the idea", "Windows has no built-in way to use an Android phone. PhoneFusion adds one.",
 		["A Mac shows an iPhone in a window. Windows has nothing like that for every Android phone.", "PhoneFusion puts the phone in a window on the laptop."],
@@ -273,11 +273,8 @@ const TALK = {
 		["Follow the four steps.", "The laptop checks your finger. Then PhoneFusion types the phone's PIN for you."],
 		"Is the fingerprint sent to the phone? No. A fingerprint never leaves its device. The laptop checks your finger, and that unlocks the saved PIN. Where is the PIN kept? On the laptop, locked (encrypted). It can only be opened after the laptop checks your finger. Is that safe? Anyone who can pass the laptop's fingerprint or sign-in check can open the phone, so it is a choice you make. Why is the PIN pad black in the window? Android hides the PIN pad from every screen capture. Does it always work? It worked in real use. The first two fast tries once failed, so a slower way is kept as a backup."],
 	"Keeps itself running": ["It keeps itself running", "Helpers are watched and started again if they stop. This is process management.",
-		["On top is what happens when a helper stops.", "Below is the app's own record. A new helper was running 427 ms after the stop."],
+		["On top is what happens when a helper stops.", "Below is the app's own record. A new helper was running 427 ms after the stop.", "This is the last slide. Thank the audience."],
 		"How does the main program know a helper stopped? One worker waits for each helper and reads its end number, the exit code. What if it keeps failing? The wait gets a little longer each time. After more than 5 failures in a minute, the app gives up and says so. How long until I see the phone again? About 2 seconds, because the picture must start again. What if the main program itself closes? All helpers are in one box, called a job object. Windows closes them all, so nothing is left behind."],
-	"Results, limits, demo": ["Results, limits, and the live demo", "These are the real results and the limits. Now the live demo.",
-		["All numbers were measured on one phone and one laptop.", "Now we will show six things on the real phone."],
-		"Does it work on every phone? We tested one phone and one laptop only. Other phones should work, but that is not proven. What must be done on the phone first? Switch on USB debugging once. What about phone calls? Not finished, and switched off. What if the phone is not here for the demo? The app has a preview mode with stand-in programs, and it says so on screen."],
 	"Backup: the operating-system side": ["For questions: the operating-system side", "These operating-system ideas are inside the project.", [],
 		"Scheduling: files sent to the phone take turns on one link. Seven rules can be chosen; the usual one sends the file with the least left first, so a small file can go before a big one. In one measured run the average wait was 1.26 seconds. Deadlock: two locks are always taken in the same order, so two workers cannot wait for each other. In real use nothing got stuck. Memory: 29 boxes of the same size are made once and used again; at most 21 were in use, and sending a 120 MB file did not change the memory used. Bounded buffer: a waiting area with two places between workers; when it is full the first worker waits. Monitor page: it shows the helpers, the pipes, the file queue and the phone's numbers live. What did you not use? The Banker's algorithm, first fit, best fit, worst fit, and disk scheduling: this program does not need them. A readers-writer lock and a page-replacement cache are written and tested, but no feature uses them yet. How is it tested? There are 208 tests for the laptop side and 19 for the phone side. That is a count of the code; run them before the talk to say how many pass."],
 	"Backup: built on": ["Built on", "The screen picture comes from open-source software, not changed. The rest is ours.", [],
@@ -307,6 +304,12 @@ const WORDS = [
 	["kernel", "the core of an operating system; it decides who may do what"],
 	["median", "the middle value when the numbers are put in order"],
 	["ms", "millisecond; 1000 ms is one second"],
+];
+const AFTER = [
+	"The numbers, each with its condition: 75 ms from a touch to the change on screen, by cable (84 ms on Wi-Fi). About 1.2 s from 'open phone' to the first picture. 1.5 s from fingerprint to open phone, in one real use. 427 ms from a stopped helper to a new one.",
+	"The limits: tested on one phone and one laptop only. USB debugging must be switched on once on the phone. After a phone restart the cable is needed once again. Files go from the laptop to the phone only. Calls are not finished and are switched off.",
+	"Live demo, if you give one: 1 Open the phone. 2 Click and type. 3 Swipe between home pages. 4 Unlock with the fingerprint. 5 Pull the cable out and carry on. 6 Send a file.",
+	"If the phone is not there: the app has a preview mode with stand-in programs, and it says so on screen.",
 ];
 const SCRIPT = [];
 const WPM = 145; // speaking rate the timings assume
@@ -344,10 +347,10 @@ section("The talk");
 	});
 	M(s, "operating systems  ·  semester project", MX, 1.2, 7, 0.3, { color: K.acc, fontSize: 13 });
 	T(s, "PhoneFusion", MX, 1.6, 7.2, 1.2, { fontSize: 66, bold: true });
-	T(s, TALK.Title[1], MX, 2.9, 6.6, 1.0, { fontSize: 24 });
-	M(s, "presented by", MX, 4.55, 7, 0.25, { color: K.acc, fontSize: 12 });
-	T(s, "Muhammad Bilal Khan Lodhi\nMuhammad Abuzar Khakwani\nMuhammad Dawood", MX, 4.85, 7, 1.15, { fontSize: 18, bold: true });
-	T(s, "Operating Systems Lab   ·   Semester Project   ·   31 December 2026", MX, 6.2, 7, 0.35, { fontSize: 14, color: K.muted });
+	T(s, TALK.Title[1], MX, 2.8, 6.6, 1.0, { fontSize: 24 });
+	M(s, "presented by", MX, 4.18, 7, 0.25, { color: K.acc, fontSize: 12 });
+	T(s, "Muhammad Abuzar Khakwani\nMuhammad Dawood\nMuhammad Bilal Khan Lodhi\nAbdullah Malik", MX, 4.5, 7, 1.5, { fontSize: 18, bold: true });
+	T(s, "Operating Systems Lab   ·   Semester Project   ·   31 December 2026", MX, 6.25, 7, 0.35, { fontSize: 14, color: K.muted });
 	const lx = 8.0, ly = 1.75;
 	panel(s, lx, ly, 4.5, 3.0, { r: 0.06 });
 	panel(s, lx - 0.25, ly + 3.06, 5.0, 0.14, { fill: K.line, line: K.line, r: 0.5 });
@@ -619,37 +622,6 @@ section("The talk");
 }
 
 // =============================================================================================
-// 10. Results, limits, demo
-// =============================================================================================
-{
-	const s = slide({ label: "Results, limits, demo", kicker: "results and demo", say: "",
-		chip: ["one phone, one laptop", K.muted],
-		sources: "compat/devices.md: touchpad section (75 ms median, n = 30); 'Wireless' (84 ms); lock-screen section (1.5 s); 31 December (427 ms); 29 December ('Open phone to first frame: About 1.2 s on an idle machine'). docs/COMPATIBILITY.md sections 1 and 3.",
-	});
-	const tiles = [["75 ms", "from a touch to the change on screen (84 ms on Wi-Fi)"], ["1.2 s", "about, from \"open phone\" to the first picture"], ["1.5 s", "from fingerprint to open phone"], ["427 ms", "from a stopped helper to a new one"]];
-	const tw = (CW - 0.6) / 4;
-	tiles.forEach(([v, a], i) => {
-		const x = MX + i * (tw + 0.2);
-		panel(s, x, 1.72, tw, 1.5);
-		T(s, v, x + 0.22, 1.8, tw - 0.4, 0.75, { fontSize: 38, bold: true, color: K.green });
-		T(s, a, x + 0.22, 2.62, tw - 0.4, 0.5, { fontSize: 12.5, color: K.muted });
-	});
-	panel(s, MX, 3.42, CW, 0.52, { line: K.red });
-	M(s, "limits", MX + 0.2, 3.42, 0.9, 0.52, { color: K.red, valign: "middle", fontSize: 12 });
-	T(s, "Tested on one phone and one laptop.   USB debugging must be switched on once.   Calls are not finished.", MX + 1.15, 3.42, CW - 1.3, 0.52, { fontSize: 13.5, valign: "middle" });
-	M(s, "live demo", MX, 4.15, 4, 0.22, { color: K.text });
-	const steps = ["Open the phone", "Click and type", "Swipe between home pages", "Unlock with the fingerprint", "Pull the cable out, carry on", "Send a file"];
-	const sw = (CW - 1.0) / 6;
-	steps.forEach((a, i) => {
-		const x = MX + i * (sw + 0.2), y = 4.5;
-		panel(s, x, y, sw, 2.0);
-		step(s, i + 1, x + 0.2, y + 0.2, 0.38);
-		T(s, a, x + 0.2, y + 0.78, sw - 0.35, 1.05, { fontSize: 14.5, bold: true });
-		if (i < 5) arrow(s, x + sw, y + 1.0, x + sw + 0.2, y + 1.0);
-	});
-}
-
-// =============================================================================================
 // Backup slides
 // =============================================================================================
 section("Backup");
@@ -744,6 +716,9 @@ function writeScript() {
 		if (m.detail) out += `More detail, for you only: ${m.detail}\n\n`;
 		if (m.sources) out += `Sources: ${m.sources}\n\n`;
 	});
+	out += "## After the slides (not on any slide)\n\n";
+	AFTER.forEach((l) => { out += `- ${l}\n`; });
+	out += "\n";
 	out += "## Word list\n\n| Word | Plain meaning |\n|---|---|\n";
 	WORDS.forEach(([w, m]) => { out += `| ${w} | ${m} |\n`; });
 	fs.writeFileSync(SCRIPT_OUT, out, "utf8");

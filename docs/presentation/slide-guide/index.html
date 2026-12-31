@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PhoneFusion slide guide</title>
-<meta name="claude:search" content="A study guide for the PhoneFusion presentation. It goes through all 12 slides one by one in very easy English: what to say, what the slide means, what to point at, the hard words explained, and short answers to likely questions. It then explains the app's OS monitor: each of its four tabs in full, and every box of the live dashboard. A long page of cards with a list at the top.">
+<meta name="claude:search" content="A study guide for the PhoneFusion presentation. It goes through all 11 slides one by one in very easy English: what to say, what the slide means, what to point at, the hard words explained, and short answers to likely questions. It then explains the app's OS monitor: each of its four tabs in full, and every box of the live dashboard. A long page of cards with a list at the top.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap" rel="stylesheet">
 <style>
@@ -67,7 +67,7 @@ footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--lin
 <main>
   <header style="display:grid;gap:10px">
     <h1>PhoneFusion slide guide</h1>
-    <p class="lead">All 12 slides, one by one, in easy English. Read it once before you present. Each slide has the same five parts, always in the same order.</p>
+    <p class="lead">All 11 slides, one by one, in easy English. Read it once before you present. Each slide has the same five parts, always in the same order.</p>
   </header>
 
   <section class="how" aria-label="How to use this guide">
@@ -79,7 +79,7 @@ footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--lin
       <li><b>Words to know</b> explains the hard words.</li>
       <li><b>If they ask</b> gives short answers to likely questions.</li>
     </ol>
-    <p class="lead">The slides use easy words first, with the real operating system word beside them in brackets. Slides 1 to 10 are the talk. Slides 11 and 12 are extra slides, only for questions.</p>
+    <p class="lead">The slides use easy words first, with the real operating system word beside them in brackets. Slides 1 to 9 are the talk. Slides 10 and 11 are extra slides, only for questions.</p>
   </section>
 
   <nav aria-label="List of slides"><h3>All slides</h3><ol id="toc"></ol></nav>
@@ -108,8 +108,8 @@ footer { color: var(--soft); font-size: 0.95rem; border-top: 1px solid var(--lin
 const SLIDES = [
  { n:1, title:"PhoneFusion (title)", time:"15 s",
    say:"This app lets you use an Android phone from a Windows laptop.",
-   means:["PhoneFusion shows your Android phone in a window on the laptop.","You use it with the mouse, the keyboard and the touchpad.","Introduce the three presenters here."],
-   point:["The drawing: a laptop with a phone window, and a phone below it joined by USB or Wi-Fi.","The three presenter names, the subject and the date."],
+   means:["PhoneFusion shows your Android phone in a window on the laptop.","You use it with the mouse, the keyboard and the touchpad.","Introduce the four presenters here."],
+   point:["The drawing: a laptop with a phone window, and a phone below it joined by USB or Wi-Fi.","The four presenter names, the subject and the date."],
    words:[["Operating system (OS)","The main program of a computer. It starts programs and helps them work together. Windows and Android are operating systems."]],
    ask:[["What is this project in one line?","It puts my Android phone in a window on Windows and lets me control it from the laptop."]] },
 
@@ -167,23 +167,16 @@ const SLIDES = [
    means:["The main program watches every helper.","If a helper stops by mistake, the main program reads the number it ended with, waits a short time, and starts it again.","You do not have to do anything. The phone window comes back by itself."],
    point:["The five steps at the top: running, it stops, end number read, short wait, started again.","The screenshot with its four labels.","The big number: 427 ms.","The strip at the bottom with the operating-system ideas used."],
    words:[["Process management","Starting programs, watching them, and starting them again."],["Exit code","The number a program gives when it ends. 0 means it ended well."],["Back-off","Waiting a little longer before each new try."]],
-   ask:[["How fast does it come back?","A new helper is running 427 ms after the old one stops. The picture is back in about 2 seconds."],["What if it keeps failing?","After more than 5 failures in a minute, the main program stops trying and tells you."],["Where is the operating system part in your project?","Here: programs and helpers, pipes between them, workers inside the main program, and starting a helper again after it stops."]] },
+   ask:[["What are your main results?","A touch shows on screen in 75 ms. The phone opens by fingerprint in 1.5 seconds. A stopped helper is running again in 427 ms. All measured on one phone and one laptop."],["What are the limits?","Tested on one phone and one laptop. USB debugging must be switched on once. Calls through the laptop are not finished."],["How fast does it come back?","A new helper is running 427 ms after the old one stops. The picture is back in about 2 seconds."],["What if it keeps failing?","After more than 5 failures in a minute, the main program stops trying and tells you."],["Where is the operating system part in your project?","Here: programs and helpers, pipes between them, workers inside the main program, and starting a helper again after it stops."]] },
 
- { n:10, title:"Results, limits, and the live demo", time:"20 s",
-   say:"These are the real results and the limits. Now the live demo.",
-   means:["The four numbers are the main results. Each one was really measured.","The line under them is honest about the limits.","Then you show the real app in six steps."],
-   point:["75 ms: from a touch to the change on screen.","1.2 s: from Open phone to the first picture.","1.5 s: from fingerprint to open phone.","427 ms: from a stopped helper to a new one.","The limits line.","The six demo steps."],
-   words:[["Limit","Something the project cannot do yet."]],
-   ask:[["What are the limits?","Tested on one phone and one laptop. USB debugging must be switched on once. Calls through the laptop are not finished."],["What are the demo steps?","Open the phone. Click and type. Swipe between home pages. Unlock with the fingerprint. Pull the cable out and carry on. Send a file."],["What if something fails in the demo?","Say what should have happened and move to the next step. The app also restarts its helpers by itself."]] },
-
- { n:11, title:"For questions: the operating-system side (extra)", time:"questions",
+ { n:10, title:"For questions: the operating-system side (extra)", time:"questions",
    say:"These operating-system ideas are inside the project.",
    means:["Show this slide only if someone asks about the operating system part.","It lists eight ideas, each with one short line."],
    point:["Programs and helpers (processes).","Tubes for data (pipes).","Workers (threads).","Starting again (process management).","Who goes next (scheduling): files to the phone take turns.","Locks in one order, so nothing gets stuck (no deadlock).","Fixed memory boxes (buffer pool).","The live monitor page in the app."],
    words:[["Scheduling","Choosing who goes next."],["Deadlock","Two workers stuck, each waiting for the other."],["Buffer pool","A fixed set of memory boxes, used again and again."]],
    ask:[["Where is scheduling in your project?","When several files are sent to the phone, they take turns on the link. A small file can go before a big one."],["Can I see these ideas working?","Yes. The OS monitor page in the app shows them live. It is explained further down this page."],["Which topics did you not use?","The Banker's algorithm, memory fitting (first, best, worst fit), and disk scheduling. They did not fit this project."]] },
 
- { n:12, title:"Built on (extra)", time:"questions",
+ { n:11, title:"Built on (extra)", time:"questions",
    say:"The screen picture comes from open-source software, not changed. The rest is ours.",
    means:["We did not write the part that shows the phone's screen.","That part is free, open software. We use it without changing it.","Everything around it is our own work."],
    point:["The list of what is used from others.","The list of what was written for this project."],
@@ -196,7 +189,7 @@ const out = document.getElementById('slides');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 SLIDES.forEach(s => {
-  if (s.n === 1 || s.n === 11) out.append(el('div', 'part', s.n === 1 ? 'The talk: slides 1 to 10' : 'Extra slides, only for questions: 11 and 12'));
+  if (s.n === 1 || s.n === 10) out.append(el('div', 'part', s.n === 1 ? 'The talk: slides 1 to 9' : 'Extra slides, only for questions: 10 and 11'));
 
   const li = el('li'); const a = el('a'); a.href = '#slide-' + s.n;
   a.append(el('span', 'n', s.n + '.'), el('span', null, s.title)); li.append(a); toc.append(li);
